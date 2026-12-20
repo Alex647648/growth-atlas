@@ -1,0 +1,992 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "demo",
+        "local"
+      ]
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "area": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "niche": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "followers": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "default": "",
+            "anyOf": [
+              {
+                "type": "string",
+                "const": ""
+              },
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
+              }
+            ]
+          },
+          "zone": {
+            "default": "PT",
+            "type": "string",
+            "maxLength": 5000
+          },
+          "notes": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "audience": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "start": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "offer": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "hook": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "proof": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "cadence": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "traffic": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "cta": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "retention": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "mechanism": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "limit": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "next": {
+                "type": "string",
+                "maxLength": 5000
+              }
+            }
+          },
+          "posts": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[\\w.-]{1,100}$"
+                },
+                "group": {
+                  "type": "string",
+                  "enum": [
+                    "早期",
+                    "近期",
+                    "置顶",
+                    "对照"
+                  ]
+                },
+                "url": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "format": "uri"
+                    }
+                  ]
+                },
+                "at": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "views": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "likes": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comments": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "shares": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "saves": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "seconds": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sku": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "pattern": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "format": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "traffic": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "hook": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "proof": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "cta": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "source": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "checked": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "window": {
+                  "default": "累计",
+                  "type": "string",
+                  "maxLength": 5000
+                }
+              },
+              "required": [
+                "id",
+                "group"
+              ]
+            }
+          },
+          "routes": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[\\w.-]{1,100}$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "独立站",
+                    "TikTok Shop",
+                    "联盟分销",
+                    "社交引流",
+                    "线索咨询",
+                    "品牌合作",
+                    "待核实"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "url": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "format": "uri"
+                    }
+                  ]
+                },
+                "sku": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "待核实",
+                    "文案线索",
+                    "入口可见",
+                    "落地已核",
+                    "订单已核"
+                  ]
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "note": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "events": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "path",
+                "status",
+                "date"
+              ]
+            }
+          },
+          "evidence": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[\\w.-]{1,100}$"
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "公开观察",
+                    "第三方索引",
+                    "经营后台",
+                    "待验证假设",
+                    "反例"
+                  ]
+                },
+                "topic": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 5000
+                    }
+                  ]
+                },
+                "url": {
+                  "default": "",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "format": "uri"
+                    }
+                  ]
+                },
+                "post": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 5000
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "kind",
+                "topic",
+                "note"
+              ]
+            }
+          },
+          "history": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "followers": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 5000
+                }
+              },
+              "required": [
+                "date",
+                "source"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "handle",
+          "platform",
+          "area",
+          "niche",
+          "date"
+        ]
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "account": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "route": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "自营",
+              "佣金 / 服务"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "campaign": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "sku": {
+            "default": "",
+            "type": "string",
+            "maxLength": 5000
+          },
+          "views": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clicks": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visits": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cart": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkout": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "orders": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approved": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeat": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gmv": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refund": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revenue": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cogs": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fees": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ads": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "other": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "account",
+          "route",
+          "start",
+          "end",
+          "model",
+          "currency",
+          "campaign",
+          "source"
+        ]
+      }
+    },
+    "transfers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "account": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "keep": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              }
+            ]
+          },
+          "change": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "risk": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "scores": {
+            "minItems": 5,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "script": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "id",
+          "account",
+          "target",
+          "keep",
+          "change",
+          "risk",
+          "scores",
+          "script"
+        ]
+      }
+    },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "account": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,100}$"
+          },
+          "transfer": {
+            "default": "",
+            "type": "string",
+            "maxLength": 5000
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "control": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "variant": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "measure": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "提高",
+              "降低"
+            ]
+          },
+          "owner": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "待设计",
+              "验证中",
+              "待复盘",
+              "已归档"
+            ]
+          },
+          "a": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sample": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "decision": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "id",
+          "account",
+          "goal",
+          "control",
+          "variant",
+          "measure",
+          "threshold",
+          "direction",
+          "owner",
+          "date",
+          "status",
+          "a",
+          "b",
+          "sample",
+          "decision"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "mode",
+    "accounts",
+    "flows",
+    "transfers",
+    "tests"
+  ]
+}
