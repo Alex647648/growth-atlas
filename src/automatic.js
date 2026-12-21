@@ -393,7 +393,10 @@ export function mergeCapture(db, cap) {
       a.platform.toLowerCase() === "tiktok" &&
       a.handle.replace(/^@/, "").toLowerCase() === cap.handle,
   );
-  if (old?.scans?.[0]?.uid && old.scans[0].uid !== cap.uid)
+  if (
+    (old?.profile?.uid && old.profile.uid !== cap.uid) ||
+    (old?.scans?.[0]?.uid && old.scans[0].uid !== cap.uid)
+  )
     throw Error("同名账号的稳定 ID 已改变，请先核查改名或转手情况");
   const prior = old?.scans || [],
     result = analysis(cap, prior[0]),
@@ -414,7 +417,10 @@ export function mergeCapture(db, cap) {
   if (
     !old &&
     db.accounts.some(
-      (row) => row.id === a.id || row.scans?.[0]?.uid === cap.uid,
+      (row) =>
+        row.id === a.id ||
+        row.scans?.[0]?.uid === cap.uid ||
+        row.profile?.uid === cap.uid,
     )
   )
     throw Error("已有相同平台 ID，请核对账号更名后再归档");

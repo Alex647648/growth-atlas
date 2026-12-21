@@ -171,3 +171,93 @@ test("rolling snapshots preserve manual review and cap the current index at twel
   assert.equal(db.accounts[0].scans[0].followers, 13);
   assert.equal(db.accounts[0].posts.length, 4);
 });
+
+import {
+  materialize,
+  trusted,
+  indexProfile,
+  fromDisk,
+} from "../server/profile.js";
+import { findMedia } from "../server/media.js";
+import { snapshot } from "../src/model.js";
+const embedded = {
+  user: {
+    uniqueId: h,
+    id: capture.uid,
+    nickname: "Example",
+    avatarThumbUrl: "https://img.tiktokcdn.com/test.jpg?token=private",
+    signature: "First\nSecond",
+    followingCount: 0,
+  },
+  posts: capture.samples.map((x) => ({
+    id: x.id,
+    desc: x.caption,
+    playCount: x.views,
+    coverUrl: "https://img.tiktokcdn.com/thumb.webp?token=private",
+  })),
+};
+test("retain profile evidence without temporary media URLs in the cloud or bio in public shares", () => {
+  const v = materialize(embedded);
+  const store = new Store(
+    fs.mkdtempSync(path.join(os.tmpdir(), "atlas-profile-")),
+  );
+  store.archive(capture, store.state.rev, v.data);
+  const db = store.state.db,
+    a = db.accounts[0];
+  assert.equal(a.profile.following, 0);
+  assert.equal(a.profile.bio, "First\nSecond");
+  assert.equal(a.profile.items.length, 4);
+  assert.equal(JSON.stringify(db).includes("token=private"), false);
+  assert.equal(JSON.stringify(snapshot(a)).includes("First"), false);
+  assert.equal(findMedia(db, h, capture.samples[0].id), a);
+  assert.equal(findMedia(db, h, "1000000000000000000"), null);
+  assert.equal(findMedia(db, "other", "avatar"), null);
+  assert.throws(() =>
+    materialize({
+      ...embedded,
+      user: { ...embedded.user, privateAccount: true },
+    }),
+  );
+  assert.throws(() =>
+    materialize(embedded, { user: { ...embedded.user, id: "12" } }),
+  );
+  assert.throws(() =>
+    store.archive(capture, store.state.rev, { ...v.data, uid: "1234" }),
+  );
+});
+test("profile-only updates do not manufacture analysis, lose samples or cross account boundaries", () => {
+  const store = new Store(
+    fs.mkdtempSync(path.join(os.tmpdir(), "atlas-media-")),
+  );
+  const v = materialize(embedded);
+  indexProfile(store.dir, v);
+  const profile = indexProfile(
+    store.dir,
+    materialize({ ...embedded, posts: [] }),
+  ).data;
+  assert.equal(profile.itemsStamp, v.data.stamp);
+  assert.equal(fromDisk(store.dir, h).data.items.length, 4);
+  assert.throws(() =>
+    indexProfile(store.dir, { ...v, data: { ...v.data, uid: "5" } }),
+  );
+  store.saveProfile(profile, store.state.rev);
+  assert.equal(store.state.db.accounts[0].scans.length, 0);
+  store.archive(capture, store.state.rev, v.data);
+  store.saveProfile(profile, store.state.rev);
+  assert.equal(store.state.db.accounts[0].scans.length, 1);
+  assert.equal(store.state.db.accounts[0].posts.length, 4);
+});
+test("allow only HTTPS media host names at valid domain boundaries", () => {
+  assert.equal(
+    trusted("https://p.tiktokcdn.com/a"),
+    "https://p.tiktokcdn.com/a",
+  );
+  for (const u of [
+    "https://p.tiktokcdn.com.invalid/a",
+    "https://127.0.0.1/",
+    "https://user@tiktok.com",
+    "http://tiktok.com/",
+    "https://tiktok.com:9000/path",
+  ])
+    assert.equal(trusted(u), "");
+});

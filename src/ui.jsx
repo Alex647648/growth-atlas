@@ -1,3 +1,4 @@
+import { live, mediaPath } from "./service";
 import React, { useState, useRef, useEffect } from "react";
 import {
   X,
@@ -92,6 +93,23 @@ export function Select({ options, value, onChange, label = "筛选", ...rest }) 
   );
 }
 export function Avatar({ a }) {
+  const [failed, F] = useState("");
+  const src = mediaPath(a.handle, "avatar") + "?v=" + (a.profile?.stamp || "");
+  if (
+    live &&
+    (a.profile || a.scans?.length) &&
+    a.platform.toLowerCase() === "tiktok" &&
+    failed !== src
+  )
+    return (
+      <img
+        src={src}
+        alt={a.name + " 的头像"}
+        className="avatar"
+        loading="lazy"
+        onError={() => F(src)}
+      />
+    );
   let i = [...a.name].reduce((s, v) => s + v.charCodeAt(0), 0) % 7;
   if (a.id.startsWith("demo")) i = Number(a.id[4]) % 7;
   return (

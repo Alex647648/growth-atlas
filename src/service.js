@@ -1,6 +1,24 @@
 const token = document.querySelector('meta[name="atlas-service"]')?.content;
 export const live = !!token;
 export const localURL = "http://127.0.0.1:46197/";
+export function mediaPath(handle, id, action = "picture") {
+  return (
+    "/media/" +
+    encodeURIComponent(handle.toLowerCase().replace(/^@/, "")) +
+    "/" +
+    encodeURIComponent(id) +
+    "/" +
+    action
+  );
+}
+export async function readMedia(handle, id) {
+  const response = await fetch(mediaPath(handle, id, "data"), {
+    headers: { "x-atlas": token },
+    signal: AbortSignal.timeout(21000),
+  });
+  if (!response.ok) throw Error("详情不可用");
+  return response.json();
+}
 export async function request(path, data) {
   const response = await fetch("/api/" + path, {
     method: data ? "POST" : "GET",

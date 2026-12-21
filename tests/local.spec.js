@@ -71,3 +71,92 @@ test("local capture, local write, repeat, transfer, share and access checks", as
     service.close();
   }
 });
+
+import { materialize } from "../server/profile.js";
+test("gallery shows real local assets, restores a deep link and supports carousel navigation", async ({
+  page,
+  request,
+}) => {
+  const store = new Store(
+    fs.mkdtempSync(path.join(os.tmpdir(), "atlas-wall-")),
+  );
+  const h = "sample",
+    ids = ["1234567890123456789", "1234567890123456780"];
+  const view = materialize({
+    user: {
+      id: "8888",
+      uniqueId: h,
+      signature: "Sample bio",
+      nickname: "Sample author",
+    },
+    posts: ids.map((id, i) => ({
+      id,
+      playCount: 101 + i,
+      desc: "Caption " + i,
+    })),
+  });
+  store.saveProfile(view.data, store.state.rev);
+  const dir = path.join(store.dir, "media", h);
+  fs.mkdirSync(dir, { recursive: true });
+  const thumb = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "base64",
+  );
+  for (const id of [...ids, "avatar"])
+    fs.writeFileSync(path.join(dir, id + ".img"), thumb);
+  const port = 46203,
+    base = "http://127.0.0.1:" + port;
+  const service = buildServer(store, port);
+  await new Promise((r) => service.listen(port, "127.0.0.1", r));
+  try {
+    expect(
+      (await request.get(base + "/media/sample/avatar/picture")).status(),
+    ).toBe(403);
+    await page.route("**/media/**/data", (r) =>
+      r.fulfill({
+        json: { photo: true, frames: 2, caption: "Gallery detail", views: 421 },
+      }),
+    );
+    await page.route("**/media/**/movie", (r) => r.fulfill({ status: 404 }));
+    await page.route("**/media/**/frame-*", (r) =>
+      r.fulfill({ body: thumb, contentType: "image/png" }),
+    );
+    await page.route("https://www.tiktok.com/**", (r) => r.abort());
+    await page.goto(base + "/#library");
+    await expect(page.locator(".creator")).toContainText("Sample author");
+    await page.locator(".creator").click();
+    await expect(page).toHaveURL(base + "/#account=sample");
+    await page.reload();
+    await expect(page.locator(".creatorHead")).toContainText("Sample bio");
+    await expect(page.locator(".gallery img")).toHaveCount(2);
+    await expect
+      .poll(() =>
+        page
+          .locator(".gallery img")
+          .first()
+          .evaluate((i) => i.naturalWidth),
+      )
+      .toBe(1);
+    await expect
+      .poll(() =>
+        page.locator(".creatorHead img").evaluate((i) => i.naturalWidth),
+      )
+      .toBe(1);
+    await page.getByLabel("预览作品 1", { exact: true }).click();
+    await expect(page.locator(".clipInfo")).toContainText("Gallery detail");
+    await page.getByLabel("下一条").click();
+    await expect(page.getByText("打开原帖")).toHaveAttribute(
+      "href",
+      new RegExp(ids[1] + "$"),
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 820 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(390);
+  } finally {
+    service.closeAllConnections();
+    service.close();
+  }
+});

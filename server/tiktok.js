@@ -157,7 +157,7 @@ export function itemRow(p, d, user) {
     detail: Boolean(d),
   };
 }
-export async function collect(link, progress = () => {}, known = []) {
+export async function collect(link, progress = () => {}, known = [], onView) {
   progress("解析 TikTok 链接");
   const { handle: h, item } = await resolveAccount(link);
   const canonical = "https://www.tiktok.com/@" + h;
@@ -186,6 +186,10 @@ export async function collect(link, progress = () => {}, known = []) {
   const profile = info?.user,
     posts = embed?.posts || [],
     warnings = [];
+  if (onView) {
+    const { materialize } = await import("./profile.js");
+    await onView(materialize(embed, info));
+  }
   const pool = new Map(posts.map((p) => [p.id, p]));
   if (item && !pool.has(item)) pool.set(item, { id: item });
   if (!embed) warnings.push("TikTok 未返回公开选样，已尝试按旧档案原帖复查。");
@@ -219,6 +223,7 @@ export async function collect(link, progress = () => {}, known = []) {
     const row = itemRow(p, d, user);
     if (row.detail || row.views != null) samples.push(row);
   }
+  if (!samples.length && onView) return { profileOnly: true };
   if (!samples.length)
     throw Error(
       "本次未取得可核实作品，未覆盖旧档案。请稍后重试或核查账号公开状态。",

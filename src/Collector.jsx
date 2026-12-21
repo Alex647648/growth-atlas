@@ -8,7 +8,17 @@ import {
   Download,
   Share2,
 } from "lucide-react";
-import { Btn, Panel, Tag, Select, fmt, short, pct, External } from "./ui";
+import {
+  Avatar,
+  Btn,
+  Panel,
+  Tag,
+  Select,
+  fmt,
+  short,
+  pct,
+  External,
+} from "./ui";
 import { live, localURL, request } from "./service";
 import { trial } from "./Business";
 import { analysis } from "./automatic";
@@ -91,6 +101,7 @@ export function Collector({ c }) {
           <small>最近归档</small>
           {latest.map((a) => (
             <button key={a.id} onClick={() => c.open(a.id)}>
+              <Avatar a={a} />
               {a.name}　{a.scans[0].samples.length} 条
             </button>
           ))}

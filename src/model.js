@@ -158,7 +158,42 @@ export const Capture = z.object({
     .min(1)
     .max(11),
 });
+export const Profile = z.object({
+  uid: z.string().regex(/^\d+$/),
+  handle: title,
+  name: title,
+  bio: str,
+  verified: z.boolean(),
+  following: count,
+  followers: count,
+  likes: count,
+  published: count,
+  link: url,
+  stamp: z.iso.datetime(),
+  itemsStamp: z.iso.datetime().optional(),
+  archive: z
+    .array(
+      Capture.shape.samples.element.extend({
+        id: z.string().regex(/^\d{10,25}$/),
+        observed: z.iso.datetime(),
+      }),
+    )
+    .max(500)
+    .optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string().regex(/^\d{10,25}$/),
+        caption: str,
+        views: count,
+        width: count,
+        height: count,
+      }),
+    )
+    .max(10),
+});
 export const Account = z.object({
+  profile: Profile.optional(),
   id,
   name: title,
   handle: title,
@@ -249,6 +284,16 @@ export const Workspace = z
       (a.platform + "::" + a.handle.replace(/^@/, "")).toLowerCase(),
     );
     for (const a of db.accounts) {
+      if (a.profile) {
+        if (
+          a.profile.handle !== a.handle.replace(/^@/, "").toLowerCase() ||
+          a.platform.toLowerCase() !== "tiktok" ||
+          a.scans.some((s) => s.uid !== a.profile.uid)
+        )
+          fail("主页账号与档案不一致，请核查账号标识");
+        unique(a.profile.items);
+        unique(a.profile.archive || []);
+      }
       unique(a.posts);
       unique(
         a.posts.filter((p) => p.url),

@@ -5,6 +5,8 @@ import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Store } from "./store.js";
 import { collect, parseInput } from "./tiktok.js";
+import { serveMedia } from "./media.js";
+import { indexProfile, cacheView } from "./profile.js";
 import { Capture } from "../src/model.js";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export function buildServer(store, port, collector = collect) {
@@ -44,6 +46,8 @@ export function buildServer(store, port, collector = collect) {
     }
     if (req.method === "GET" && req.url === "/health")
       return reply({ service: "growth-atlas-v2" });
+    if (req.url.startsWith("/media/"))
+      return serveMedia({ store, req, res, reply, secret });
     if (req.headers["x-atlas"] !== secret) return reply({}, 403);
     try {
       if (req.method === "GET" && req.url === "/api/workspace")
@@ -85,15 +89,39 @@ export function buildServer(store, port, collector = collect) {
         task = { state: "busy", id: randomUUID(), message: "检查来源" };
         reply(task, 202);
         try {
-          const cap = Capture.parse(
-            await collector(
-              input.link,
-              (msg) => (task.message = msg),
-              store.state.db.accounts,
-            ),
+          let profile;
+          const result = await collector(
+            input.link,
+            (msg) => (task.message = msg),
+            store.state.db.accounts,
+            async (view) => {
+              const current = store.state.db.accounts.find(
+                (a) =>
+                  a.platform.toLowerCase() === "tiktok" &&
+                  a.handle.replace(/^@/, "").toLowerCase() === view.data.handle,
+              );
+              const expected =
+                current?.scans?.[0]?.uid || current?.profile?.uid;
+              if (expected && expected !== view.data.uid)
+                throw Error("与上次档案账号编号不同");
+              profile = indexProfile(store.dir, view).data;
+              cacheView(store.dir, view).catch(() => {});
+            },
           );
+          if (result.profileOnly) {
+            const id = store.saveProfile(profile, input.rev);
+            task = {
+              state: "done",
+              id: task.id,
+              account: id,
+              message: "仅取得公开主页，未生成新作品分析，保留已有样本。",
+            };
+            schedule();
+            return;
+          }
+          const cap = Capture.parse(result);
           task.message = "生成分析与时间快照";
-          const id = store.archive(cap, input.rev);
+          const id = store.archive(cap, input.rev, profile);
           task = {
             state: "done",
             id: task.id,

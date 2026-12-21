@@ -1,3 +1,5 @@
+import { Gallery, ProfileHeader, PostPreview } from "./Profile";
+import { live } from "./service";
 import { ScanReport } from "./Collector";
 import { Insights } from "./Insights";
 import { brief } from "./data";
@@ -330,6 +332,9 @@ export function Posts({ a, c }) {
                     <td>{fmt(p.seconds)}</td>
                     <td>{p.sku || "—"}</td>
                     <td>
+                      {live && a.platform.toLowerCase() === "tiktok" && (
+                        <PostPreview a={a} p={p} />
+                      )}
                       {p.url ? <External url={p.url}>查看</External> : "—"}
                     </td>
                     <td>
@@ -351,7 +356,10 @@ export function Posts({ a, c }) {
   );
 }
 export function Research({ a, c }) {
-  const [tab, T] = useState(a.scans?.length ? 5 : 0),
+  const visual = live && a.platform.toLowerCase() === "tiktok";
+  const [tab, T] = useState(
+      visual && a.profile ? 6 : a.scans?.length ? 5 : visual ? 6 : 0,
+    ),
     s = stats(a);
   const tabs = [
     "研究摘要",
@@ -362,27 +370,43 @@ export function Research({ a, c }) {
     ...(a.scans?.length ? ["自动研究"] : []),
   ];
   const gs = gaps(a);
+  const actions = (
+    <div className="row">
+      {!visual && a.url && <External url={a.url}>查看主页</External>}
+      <Btn onClick={() => c.copy(brief(a))}>复制深研任务</Btn>
+      <Btn onClick={() => c.editAccount(a)}>编辑账号</Btn>
+      <Btn icon={FileDown} onClick={() => c.report(a)}>
+        报告
+      </Btn>
+      <Btn className="primary" icon={Share2} onClick={() => c.share(a)}>
+        分享摘要
+      </Btn>
+    </div>
+  );
   return (
     <>
-      <div className="spread">
-        <Who a={a} />
-        <div className="row">
-          {a.url && <External url={a.url}>查看主页</External>}
-          <Btn onClick={() => c.copy(brief(a))}>复制深研任务</Btn>
-          <Btn onClick={() => c.editAccount(a)}>编辑账号</Btn>
-          <Btn icon={FileDown} onClick={() => c.report(a)}>
-            报告
-          </Btn>
-          <Btn className="primary" icon={Share2} onClick={() => c.share(a)}>
-            分享摘要
-          </Btn>
-        </div>
-      </div>
-      <small>
-        {a.platform}　{a.area}　{a.niche}　采集于 {a.date}
-        {a.scans?.length ? " UTC" : ""}　粉丝 {fmt(a.followers)}
-      </small>
+      {visual ? (
+        <ProfileHeader a={a} c={c}>
+          {actions}
+        </ProfileHeader>
+      ) : (
+        <>
+          <div className="spread">
+            <Who a={a} />
+            {actions}
+          </div>
+          <small>
+            {a.platform}　{a.area}　{a.niche}　采集于 {a.date}
+            {a.scans?.length ? " UTC" : ""}　粉丝 {fmt(a.followers)}
+          </small>
+        </>
+      )}
       <div className="tabs">
+        {visual && (
+          <button className={tab === 6 ? "active" : ""} onClick={() => T(6)}>
+            作品预览
+          </button>
+        )}
         {tabs.map((v, i) => (
           <button
             key={v}
@@ -393,6 +417,9 @@ export function Research({ a, c }) {
           </button>
         ))}
       </div>
+      {tab === 6 && visual && (
+        <Gallery a={a} analyze={() => T(a.scans.length ? 5 : 0)} />
+      )}
       {tab === 5 && a.scans?.length > 0 && <ScanReport a={a} c={c} />}
       {tab === 0 && (
         <>

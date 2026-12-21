@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { join } from "node:path";
-import { Workspace, empty, uid } from "../src/model.js";
+import { Account, Workspace, empty, uid } from "../src/model.js";
 import { PrivateRepo } from "./cloud.js";
 import { mergeCapture } from "../src/automatic.js";
 import { report } from "../src/data.js";
@@ -59,10 +59,47 @@ export class Store {
     this.state = nextState;
     if (this.repo && !this.conflict) this.message = "已保存本机，等待上传";
   }
-  archive(cap, rev) {
+  saveProfile(profile, rev) {
+    this.check(rev);
+    const db = structuredClone(this.state.db);
+    let a = db.accounts.find(
+      (a) =>
+        a.platform.toLowerCase() === "tiktok" &&
+        a.handle.replace(/^@/, "").toLowerCase() === profile.handle,
+    );
+    if (!a) {
+      if (
+        db.accounts.some(
+          (x) =>
+            x.profile?.uid === profile.uid || x.scans[0]?.uid === profile.uid,
+        )
+      )
+        throw Error("请先核对账号是否更名");
+      a = Account.parse({
+        id: "tk-" + profile.uid,
+        name: profile.name,
+        platform: "TikTok",
+        handle: profile.handle,
+        area: "待核",
+        niche: "待分类",
+        date: profile.stamp.slice(0, 10),
+        url: "https://www.tiktok.com/@" + profile.handle,
+        followers: profile.followers,
+        zone: "UTC",
+      });
+      db.accounts.unshift(a);
+    }
+    if (a.profile && a.profile.uid !== profile.uid)
+      throw Error("主页账号身份已变化");
+    a.profile = { ...profile, archive: a.profile?.archive };
+    this.replace(db, rev);
+    return a.id;
+  }
+  archive(cap, rev, profile) {
     this.check(rev);
     const db = mergeCapture(this.state.db, cap);
     const a = db.accounts[0];
+    if (profile) a.profile = { ...profile, archive: a.profile?.archive };
     const dir = join(this.dir, "archive", "tk-" + cap.uid);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const prefix = join(dir, cap.stamp.replace(/[:.]/g, "-"));

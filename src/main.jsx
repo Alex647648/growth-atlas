@@ -580,9 +580,16 @@ function App({ boot }) {
       return Workspace.parse(seed || demo());
     }
   });
-  const [id, select] = useState(db.accounts[0]?.id),
+  const target =
+    live &&
+    db.accounts.find(
+      (x) => location.hash === "#account=" + encodeURIComponent(x.handle),
+    );
+  const [id, select] = useState(target?.id || db.accounts[0]?.id),
     a = db.accounts.find((x) => x.id === id) || db.accounts[0];
-  const [page, P] = useState(0),
+  const [page, P] = useState(
+      target ? 10 : live && location.hash === "#library" ? 1 : 0,
+    ),
     [type, T] = useState(""),
     [modal, M] = useState(null),
     [msg, toast] = useState(""),
@@ -598,6 +605,17 @@ function App({ boot }) {
     active = useRef(""),
     polling = useRef(false),
     halt = useRef(false);
+  useEffect(() => {
+    if (!live) return;
+    const hash =
+      page === 10 && a
+        ? "#account=" + encodeURIComponent(a.handle)
+        : page === 1
+          ? "#library"
+          : "";
+    if (location.hash !== hash && !location.hash.startsWith("#share="))
+      history.replaceState(null, "", location.pathname + hash);
+  }, [page, a?.handle]);
   async function reloadData(task) {
     const data = await request("workspace");
     if (pending.current || halt.current) return;

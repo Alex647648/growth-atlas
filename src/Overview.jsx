@@ -1,3 +1,5 @@
+import { Wall } from "./Profile";
+import { live } from "./service";
 import { analysis } from "./automatic";
 import React, { useState } from "react";
 import {
@@ -365,6 +367,7 @@ export function Overview({
     [niche, N] = useState(initialType.niche || ""),
     [sort, S] = useState(""),
     [area, A] = useState("");
+  const [wall, W] = useState(live && page === 1);
   const home = page === 0,
     deep = page === 3;
   const rows = db.accounts
@@ -374,7 +377,15 @@ export function Overview({
         (!area || a.area === area) &&
         (!niche || a.niche === niche) &&
         (!type || (a.routes[0]?.type || "待核实") === type) &&
-        [a.name, a.handle, a.niche, a.notes.mechanism, a.notes.offer]
+        [
+          a.name,
+          a.handle,
+          a.profile?.bio,
+          a.profile?.name,
+          a.niche,
+          a.notes.mechanism,
+          a.notes.offer,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
@@ -467,8 +478,12 @@ export function Overview({
   const sorted = sort
     ? [...rows].sort(
         (x, y) =>
-          ((sort === "fans" ? y.a.followers : y.s[sort]) ?? -1) -
-          ((sort === "fans" ? x.a.followers : x.s[sort]) ?? -1),
+          ((sort === "fans"
+            ? (y.a.profile?.followers ?? y.a.followers)
+            : y.s[sort]) ?? -1) -
+          ((sort === "fans"
+            ? (x.a.profile?.followers ?? x.a.followers)
+            : x.s[sort]) ?? -1),
       )
     : rows;
   const per = (key) =>
@@ -485,7 +500,7 @@ export function Overview({
               ? "跟踪账号表现，识别值得验证的增长打法。"
               : deep
                 ? "按样本序位从旧到新对齐。累计播放受作品年龄影响，不代表同期增幅。"
-                : "搜索账号、产品或打法，点击账号进入研究档案。"}
+                : "搜索账号、简介或打法，点击账号查看作品和研究档案。"}
           </p>
         </div>
         {home && <div className="row filters">{filter}</div>}
@@ -495,7 +510,7 @@ export function Overview({
           <SearchBox
             value={query}
             onChange={Q}
-            placeholder="搜索账号、产品、打法"
+            placeholder="搜索账号、简介、打法"
           />
           {filter}
         </div>
@@ -550,6 +565,21 @@ export function Overview({
           ))}
         </div>
       )}
+      {home && live && rows.some(({ a }) => a.profile) && (
+        <section>
+          <div className="spread head">
+            <h3>账号速览</h3>
+            <Next onClick={() => go(1, { platform, niche, query })}>
+              浏览账号库
+            </Next>
+          </div>
+          <Wall
+            rows={rows.filter(({ a }) => a.profile).slice(0, 4)}
+            open={open}
+            compact
+          />
+        </section>
+      )}
       {(home || deep) && (
         <div className="graphs">
           <Trend rows={rows} n={n} windowName={windowName} />
@@ -573,6 +603,16 @@ export function Overview({
         className="tablePanel"
         right={
           <div className="row">
+            {live && page === 1 && (
+              <div className="seg">
+                <button className={wall ? "on" : ""} onClick={() => W(true)}>
+                  图墙
+                </button>
+                <button className={wall ? "" : "on"} onClick={() => W(false)}>
+                  列表
+                </button>
+              </div>
+            )}
             {home ? (
               <>
                 <SearchBox value={query} onChange={Q} placeholder="搜索账号" />
@@ -596,6 +636,8 @@ export function Overview({
       >
         {!rows.length ? (
           <Empty>未找到匹配账号，请调整筛选或新增账号</Empty>
+        ) : wall ? (
+          <Wall rows={sorted} open={open} />
         ) : (
           <div className="scroll">
             <table>
@@ -657,7 +699,7 @@ export function Overview({
                       ) : (
                         <>
                           <td>{a.niche}</td>
-                          <td>{short(a.followers)}</td>
+                          <td>{short(a.profile?.followers ?? a.followers)}</td>
                           <td>
                             <b>{short(s.mid)}</b>
                             {a.scans?.length > 0 && (
@@ -695,9 +737,11 @@ export function Overview({
           </div>
         )}
         <div className="note">
-          {deep
-            ? "头部占比为最高一条占近期总播放的比例。互动只计算分子和播放均有值的样本。"
-            : "进度按 7 项研究检查计算。趋势图例为有数据的账号数，各组按样本从旧到新排列。"}
+          {wall
+            ? "封面取自公开主页或归档原帖，数字为采样时的播放量。点击账号查看作品。"
+            : deep
+              ? "头部占比为最高一条占近期总播放的比例。互动只计算分子和播放均有值的样本。"
+              : "进度按 7 项研究检查计算。趋势图例为有数据的账号数，各组按样本从旧到新排列。"}
         </div>
       </Panel>
       {deep && (
