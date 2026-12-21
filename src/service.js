@@ -1,0 +1,16 @@
+const token = document.querySelector('meta[name="atlas-service"]')?.content;
+export const live = !!token;
+export const localURL = "http://127.0.0.1:46197/";
+export async function request(path, data) {
+  const response = await fetch("/api/" + path, {
+    method: data ? "POST" : "GET",
+    cache: "no-store",
+    headers: { "x-atlas": token, "content-type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+    signal: AbortSignal.timeout(path === "sync" ? 105000 : 16000),
+  });
+  if (response.status === 403) throw Error("本机服务已重启，请刷新页面。");
+  const payload = await response.json();
+  if (!response.ok) throw Error(payload.error || "本机服务暂不可用");
+  return payload;
+}

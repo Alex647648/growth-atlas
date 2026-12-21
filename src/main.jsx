@@ -1,3 +1,6 @@
+import { live, request } from "./service";
+import { Collector, SyncPanel } from "./Collector";
+import { analysis } from "./automatic";
 import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -98,7 +101,9 @@ const intros = [
   "从播放到结算，以同一活动和币种核算真实回报。",
   "把原账号的有效动作转化为目标行业的可测方案。",
   "按阶段跟进假设、单一变量和复盘结果。",
-  "工作区只保存在当前浏览器。定期导出完整备份。",
+  live
+    ? "修改写入本机，并同步到独立 GitHub 私有仓库。"
+    : "浏览器工作区。定期导出完整备份。",
   "从一条线索形成可反复核验的研究档案。",
 ];
 const seed = JSON.parse(document.querySelector("#initial").textContent);
@@ -140,6 +145,21 @@ function Preview({ v }) {
         ))}
       </div>
       <p>路径类型　{v.paths.join(" / ") || "待核"}</p>
+      {v.batch && (
+        <>
+          <h3>自动研究 · {v.batch.checked}</h3>
+          <p>
+            公开选样 {v.batch.n} 条 · 中位 {short(v.batch.mid)} · 头部{" "}
+            {pct(v.batch.top)}
+          </p>
+          {v.batch.facts.map((x) => (
+            <p key={x}>{x}</p>
+          ))}
+          <small>
+            可能含置顶，仅代表本批公开内容。迁移方案属于待验证假设。
+          </small>
+        </>
+      )}
       <p>{v.insight}</p>
       <small>
         累计窗口各取最多 16 条，观测周期可能不同。由分享者提供，未经平台认证。
@@ -174,8 +194,19 @@ function Share({ a, c }) {
       selected,
       (c.db.mode === "demo" ? "【含模拟数据】" : "") + insight,
     );
+  if (selected?.scans?.length) {
+    const cap = selected.scans[0],
+      r = analysis(cap);
+    v.batch = {
+      n: cap.samples.length,
+      mid: r.mid,
+      top: r.concentration,
+      checked: cap.stamp.slice(0, 10),
+      facts: [r.sections[1][1], r.sections[4][1], r.test],
+    };
+  }
   const base =
-    location.protocol === "file:" ? site : location.href.split("#")[0];
+    live || location.protocol === "file:" ? site : location.href.split("#")[0];
   const link = base + (v ? "#share=" + encode(v) : "");
   return (
     <>
@@ -215,8 +246,13 @@ function Share({ a, c }) {
         onFocus={(e) => e.target.select()}
       />
       <div className="actions">
-        <Btn className="primary" icon={Copy} onClick={() => c.copy(link)}>
-          复制链接
+        <Btn
+          className="primary"
+          icon={Copy}
+          disabled={link.length > 3500}
+          onClick={() => c.copy(link)}
+        >
+          {link.length > 3500 ? "摘要过长，请缩短结论" : "复制链接"}
         </Btn>
       </div>
     </>
@@ -295,6 +331,7 @@ function Data({ a, c }) {
   }
   return (
     <div className="grid">
+      <SyncPanel c={c} />
       <Panel title="工作区备份">
         <p>
           完整 JSON
@@ -447,7 +484,7 @@ function Data({ a, c }) {
         <div className="row">
           {[
             ["新建空白工作区", empty],
-            ["恢复模拟示例", demo],
+            ...(!live ? [["恢复模拟示例", demo]] : []),
             ...(seed ? [["恢复内置档案", () => seed]] : []),
           ].map(([t, fn]) => (
             <Btn
@@ -475,7 +512,7 @@ function Data({ a, c }) {
 const guide = [
   [
     "登记研究问题",
-    "先选市场和目标产品。记录平台账号、采集日期、时区、主页和原始短链。短链请在浏览器核查最终账号后填写。",
+    "先选市场和目标产品。记录平台账号、采集日期、时区、主页和原始短链。本机研究总览支持粘贴短链自动采集。",
     1,
   ],
   [
@@ -514,8 +551,27 @@ const guide = [
     8,
   ],
 ];
-function App() {
+function Connected() {
+  const [boot, set] = useState(null),
+    [failure, F] = useState("");
+  useEffect(() => {
+    request("workspace")
+      .then(set)
+      .catch((e) => F(e.message));
+  }, []);
+  return boot ? (
+    <App boot={boot} />
+  ) : (
+    <main className="shared">
+      <Logo />
+      <p>{failure || "正在读取本机研究档案…"}</p>
+      {failure && <Btn onClick={() => location.reload()}>重试</Btn>}
+    </main>
+  );
+}
+function App({ boot }) {
   const [db, D] = useState(() => {
+    if (live) return Workspace.parse(boot.db);
     try {
       return Workspace.parse(
         JSON.parse(localStorage.getItem(key)) || seed || demo(),
@@ -534,9 +590,88 @@ function App() {
     [menu, U] = useState(false),
     [n, setN] = useState(16),
     [windowName, setWindow] = useState("累计");
+  const [status, S] = useState(boot || {}),
+    [problem, F] = useState("");
+  const revision = useRef(boot?.revision),
+    pending = useRef(0),
+    queue = useRef(Promise.resolve()),
+    active = useRef(""),
+    polling = useRef(false),
+    halt = useRef(false);
+  async function reloadData(task) {
+    const data = await request("workspace");
+    if (pending.current || halt.current) return;
+    revision.current = data.revision;
+    D(Workspace.parse(data.db));
+    S({ ...data, task });
+    if (task?.state === "done" && task.id === active.current) {
+      active.current = "";
+      open(task.account);
+      notify(task.message);
+    }
+  }
+  function failSave(e) {
+    halt.current = true;
+    F(e.message + "。本页修改未确认写入，请先导出备份再刷新。");
+  }
+  async function poll() {
+    if (polling.current || halt.current || pending.current) return;
+    polling.current = true;
+    try {
+      const data = await request("status");
+      if (pending.current) return;
+      const task = data.task;
+      if (
+        data.revision !== revision.current ||
+        (task?.state === "done" && task.id === active.current)
+      )
+        await reloadData(task);
+      else S(data);
+      if (task?.state === "error" && active.current === task.id) {
+        active.current = "";
+        notify(task.message);
+      }
+    } catch (e) {
+      S((s) => ({ ...s, message: "未连接本机服务，请检查并刷新" }));
+    } finally {
+      polling.current = false;
+    }
+  }
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(
+      poll,
+      status?.task?.state === "busy" ? 950 : 4500,
+    );
+    const before = (e) => {
+      if (pending.current || halt.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", before);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("beforeunload", before);
+    };
+  }, [status?.task?.state]);
+  async function collect(link) {
+    await queue.current;
+    if (halt.current) throw Error("请先解决本机保存错误");
+    const task = await request("collect", { link, rev: revision.current });
+    active.current = task.id;
+    S((s) => ({ ...s, task }));
+    go(0);
+  }
+  async function sync(pull = false) {
+    await queue.current;
+    await request("sync", { pull, rev: revision.current });
+    await poll();
+  }
   const tm = useRef(),
     stale = useRef(false);
   useEffect(() => {
+    if (live) return;
     const sync = (e) => {
       if (e.key === key) {
         stale.current = true;
@@ -568,10 +703,32 @@ function App() {
     try {
       if (stale.current) throw Error("工作区已在另一窗口更新。请刷新后重试。");
       let next = Workspace.parse(v);
-      localStorage.setItem(key, JSON.stringify(next));
+      if (live) {
+        if (next.mode !== "local")
+          throw Error("请使用真实工作区备份。模拟示例可在公开版查看。");
+        if (halt.current || status.task?.state === "busy")
+          throw Error("采集或保存尚未完成，请稍后再试。");
+        pending.current++;
+        queue.current = queue.current.then(async () => {
+          try {
+            if (halt.current) return;
+            const r = await request("save", {
+              db: next,
+              rev: revision.current,
+            });
+            revision.current = r.revision;
+            S(r);
+            notify("已写入本机");
+          } catch (e) {
+            failSave(e);
+          } finally {
+            pending.current--;
+          }
+        });
+      } else localStorage.setItem(key, JSON.stringify(next));
       D(next);
       M(null);
-      notify("已保存到此浏览器");
+      if (!live) notify("已保存到此浏览器");
       return true;
     } catch (e) {
       error(e);
@@ -653,7 +810,7 @@ function App() {
           }
         : null,
       null,
-      "按平台和账号标识去重。短链需先核对账号，当前版本不会自动抓取。",
+      "按平台和账号标识去重。此处手动建档，自动采集请使用本机研究总览。",
     );
   }
   async function copy(link) {
@@ -668,6 +825,11 @@ function App() {
     M({ title: "分享研究", content: <Share a={a} c={c} /> });
   }
   const c = {
+    status,
+    collect,
+    sync,
+    open,
+    blocked: !!problem,
     db,
     change,
     go,
@@ -742,9 +904,10 @@ function App() {
           <button onClick={() => go(8)}>
             <HardDrive size={18} />
             <span>
-              本地工作区
+              {live ? "私有工作区" : "本地工作区"}
               <small>
-                {db.mode === "demo" ? "含模拟示例" : "研究数据"} · 浏览器存储
+                {db.mode === "demo" ? "含模拟示例" : "研究数据"} ·{" "}
+                {live ? "本机 + GitHub" : "浏览器存储"}
               </small>
             </span>
           </button>
@@ -768,7 +931,15 @@ function App() {
           <div className="row">
             <button className="status" onClick={() => go(8)}>
               <i />
-              {db.mode === "demo" ? "含模拟数据" : "本地数据"}
+              {live
+                ? status.conflict
+                  ? "同步冲突"
+                  : status.dirty
+                    ? "待同步"
+                    : "私有工作区"
+                : db.mode === "demo"
+                  ? "含模拟数据"
+                  : "本地数据"}
             </button>
             <Btn icon={Share2} onClick={() => share(page === 10 ? a : null)}>
               分享
@@ -777,6 +948,29 @@ function App() {
           </div>
         </header>
         <main>
+          {problem && (
+            <div className="syncBanner">
+              {problem}
+              <Btn
+                onClick={() =>
+                  download(
+                    "backup.json",
+                    JSON.stringify(db),
+                    "application/json",
+                  )
+                }
+              >
+                导出备份
+              </Btn>
+            </div>
+          )}
+          {live && status.conflict && (
+            <div className="syncBanner">
+              本机和云端存在不同修改。
+              <Btn onClick={() => go(8)}>处理同步冲突</Btn>
+            </div>
+          )}
+          {page === 0 && <Collector c={c} />}
           {[0, 1, 3].includes(page) ? (
             <Overview
               key={page}
@@ -847,7 +1041,15 @@ function App() {
   );
 }
 function render() {
-  root.render(location.hash.startsWith("#share=") ? <ReadOnly /> : <App />);
+  root.render(
+    location.hash.startsWith("#share=") ? (
+      <ReadOnly />
+    ) : live ? (
+      <Connected />
+    ) : (
+      <App />
+    ),
+  );
 }
 const root = createRoot(document.getElementById("root"));
 render();

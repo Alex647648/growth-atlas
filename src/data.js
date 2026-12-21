@@ -1,3 +1,4 @@
+import { analysis } from "./automatic.js";
 import Papa from "papaparse";
 import {
   metrics,
@@ -91,7 +92,7 @@ export function report(db, a) {
   let s = stats(a),
     rows = [
       "# " + a.name + " · 账号研究",
-      db.mode === "demo" ? "含模拟数据，仅供演示" : "本地研究记录",
+      db.mode === "demo" ? "含模拟数据，仅供演示" : "研究档案",
       [a.platform, a.handle, a.niche, a.area, a.date, a.url].join(" · "),
       "## 样本核验",
       "早期 / 近期各取前 16 条累计样本。播放中位数 " +
@@ -103,6 +104,27 @@ export function report(db, a) {
         "。",
       "待补 " + (gaps(a).join("、") || "无"),
     ];
+  if (a.scans?.length) {
+    const [cap, prev] = a.scans,
+      r = analysis(cap, prev);
+    rows.push(
+      "## 自动分析 · " + cap.stamp,
+      cap.origin + " · 公开选样 " + cap.samples.length + " 条，含置顶可能。",
+      ...cap.warnings,
+      ...r.sections.map(([t, v]) => "### " + t + "\n\n" + v),
+      "### 本批原帖",
+      ...cap.samples.map((p) =>
+        [
+          cap.url + (p.photo ? "/photo/" : "/video/") + p.id,
+          p.published,
+          "播放 " + (p.views ?? "—"),
+          "分享 " + (p.shares ?? "—"),
+          p.sku,
+          p.caption,
+        ].join(" · "),
+      ),
+    );
+  }
   for (const [title, q] of groups) {
     rows.push("## " + title);
     for (const [k, name] of Object.entries(q))

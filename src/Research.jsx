@@ -1,3 +1,4 @@
+import { ScanReport } from "./Collector";
 import { Insights } from "./Insights";
 import { brief } from "./data";
 import React, { useState } from "react";
@@ -55,7 +56,7 @@ export const af = [
 ];
 export const postFields = [
   ["url", "原帖链接", "url"],
-  ["group", "样本分组", ["早期", "近期", "置顶", "对照"]],
+  ["group", "样本分组", ["早期", "近期", "置顶", "对照", "公开选样"]],
   ["window", "观察窗口", ["累计", "24h", "72h", "7d"]],
   ["at", "原帖时间（账号时区）", null, false, "YYYY-MM-DD HH:mm"],
   ["checked", "采集日", "date", true],
@@ -264,7 +265,14 @@ export function Posts({ a, c }) {
           <Select
             value={g}
             onChange={G}
-            options={[["", "全部组别"], "早期", "近期", "置顶", "对照"]}
+            options={[
+              ["", "全部组别"],
+              "早期",
+              "近期",
+              "置顶",
+              "对照",
+              "公开选样",
+            ]}
           />
           <Select
             value={w}
@@ -343,9 +351,16 @@ export function Posts({ a, c }) {
   );
 }
 export function Research({ a, c }) {
-  const [tab, T] = useState(0),
+  const [tab, T] = useState(a.scans?.length ? 5 : 0),
     s = stats(a);
-  const tabs = ["研究摘要", "拆解笔记", "原帖样本", "证据与反例", "追踪快照"];
+  const tabs = [
+    "研究摘要",
+    "拆解笔记",
+    "原帖样本",
+    "证据与反例",
+    "追踪快照",
+    ...(a.scans?.length ? ["自动研究"] : []),
+  ];
   const gs = gaps(a);
   return (
     <>
@@ -364,8 +379,8 @@ export function Research({ a, c }) {
         </div>
       </div>
       <small>
-        {a.platform}　{a.area}　{a.niche}　采集于 {a.date}　粉丝{" "}
-        {fmt(a.followers)}
+        {a.platform}　{a.area}　{a.niche}　采集于 {a.date}
+        {a.scans?.length ? " UTC" : ""}　粉丝 {fmt(a.followers)}
       </small>
       <div className="tabs">
         {tabs.map((v, i) => (
@@ -378,6 +393,7 @@ export function Research({ a, c }) {
           </button>
         ))}
       </div>
+      {tab === 5 && a.scans?.length > 0 && <ScanReport a={a} c={c} />}
       {tab === 0 && (
         <>
           <div className="kpis">

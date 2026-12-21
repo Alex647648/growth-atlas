@@ -83,7 +83,7 @@ export const dims = [
 ];
 export const Post = z.object({
   id,
-  group: z.enum(["早期", "近期", "置顶", "对照"]),
+  group: z.enum(["早期", "近期", "置顶", "对照", "公开选样"]),
   url,
   at: str.default(""),
   views: count,
@@ -123,6 +123,41 @@ export const Evidence = z.object({
   url,
   post: str.default(""),
 });
+export const Capture = z.object({
+  handle: title,
+  uid: id,
+  name: title,
+  bio: str,
+  link: url,
+  followers: count,
+  likes: count,
+  published: count,
+  url,
+  origin: title,
+  stamp: z.iso.datetime(),
+  warnings: z.array(str),
+  samples: z
+    .array(
+      z.object({
+        id,
+        caption: str,
+        views: count,
+        likes: count,
+        comments: count,
+        shares: count,
+        saves: count,
+        seconds: count,
+        published: z.union([z.literal(""), z.iso.datetime()]),
+        ad: z.boolean(),
+        sku: str,
+        photo: z.boolean(),
+        region: str,
+        detail: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(11),
+});
 export const Account = z.object({
   id,
   name: title,
@@ -141,6 +176,7 @@ export const Account = z.object({
       ),
     )
     .default({}),
+  scans: z.array(Capture).max(12).default([]),
   posts: z.array(Post).default([]),
   routes: z.array(Route).default([]),
   evidence: z.array(Evidence).default([]),
@@ -362,6 +398,15 @@ export const Public = z.object({
   top: num.nullable(),
   paths: z.array(z.enum(types)).max(30),
   insight: str.max(600),
+  batch: z
+    .object({
+      n: count,
+      mid: num.nullable(),
+      top: num.nullable(),
+      checked: day,
+      facts: z.array(z.string().max(850)).max(3),
+    })
+    .optional(),
 });
 export function snapshot(a, insight = "") {
   let s = stats(a);

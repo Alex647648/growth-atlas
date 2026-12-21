@@ -453,7 +453,7 @@ export function Transfers({ a, c }) {
     </>
   );
 }
-function trial(c, a, x, t) {
+export function trial(c, a, x, t) {
   c.edit(
     "实验与复盘",
     x || {
@@ -461,9 +461,9 @@ function trial(c, a, x, t) {
       account: a.id,
       transfer: t?.id || "",
       goal: t?.target || "",
-      control: "",
+      control: t?.control || "",
       variant: t?.script || t?.keep || "",
-      measure: "72h 商品点击率 (%)",
+      measure: t?.metric || "72h 商品点击率 (%)",
       threshold: 10,
       direction: "提高",
       owner: "",

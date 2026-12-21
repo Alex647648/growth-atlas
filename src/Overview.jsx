@@ -1,3 +1,4 @@
+import { analysis } from "./automatic";
 import React, { useState } from "react";
 import {
   UsersRound,
@@ -659,6 +660,11 @@ export function Overview({
                           <td>{short(a.followers)}</td>
                           <td>
                             <b>{short(s.mid)}</b>
+                            {a.scans?.length > 0 && (
+                              <small style={{ color: "var(--p)" }}>
+                                公开选样 {short(analysis(a.scans[0]).mid)}
+                              </small>
+                            )}
                           </td>
                           <td>
                             <Spark values={[...s.v].reverse()} i={i % 3} />
