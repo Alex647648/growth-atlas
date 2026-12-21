@@ -191,7 +191,13 @@ export async function capture(input) {
       if (!raw.length && batch.size) source = "公开作品索引";
     } catch {}
   }
-  if (!batch.size) source = "原帖复核";
+  if (!batch.size) {
+    source = "原帖复核";
+    if (!item && Array.isArray(input.archived)) {
+      for (const id of input.archived.filter(safeId).slice(0, 3))
+        batch.set(id, { id });
+    }
+  }
   if (item && !batch.has(item)) batch.set(item, { id: item });
   let misses = 0,
     last = 0;
@@ -278,6 +284,10 @@ export async function capture(input) {
     }
   }
   const warnings = [];
+  if (source === "原帖复核")
+    warnings.push(
+      "主页未返回作品，仅对已知原帖进行复核，无法判断本轮是否发布新作。",
+    );
   if (samples.some((x) => !x.detail))
     warnings.push("部分互动、发布时间和商品信息未返回，分析仅使用可核实字段。");
   if (!avatar.pic || samples.some((x) => !x.pic && !cached.has(x.id)))
