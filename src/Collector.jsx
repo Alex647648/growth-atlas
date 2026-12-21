@@ -27,6 +27,19 @@ export function Collector({ c }) {
   const [url, U] = useState(""),
     [busy, B] = useState(false),
     [err, E] = useState("");
+  async function submit(link) {
+    if (busy || c.blocked || c.status?.task?.state === "busy") return;
+    B(true);
+    E("");
+    try {
+      await c.collect(link.trim());
+      U("");
+    } catch (e) {
+      E(e.message);
+    } finally {
+      B(false);
+    }
+  }
   const latest = c.db.accounts
     .filter((a) => a.scans?.length)
     .sort((a, b) => b.scans[0].stamp.localeCompare(a.scans[0].stamp))
@@ -58,16 +71,7 @@ export function Collector({ c }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          B(true);
-          E("");
-          try {
-            await c.collect(url.trim());
-            U("");
-          } catch (err) {
-            E(err.message);
-          } finally {
-            B(false);
-          }
+          await submit(url);
         }}
       >
         <label>
@@ -79,6 +83,18 @@ export function Collector({ c }) {
             required
             maxLength={2048}
             value={url}
+            disabled={working}
+            onPaste={(e) => {
+              if (!hosted) return;
+              const links = e.clipboardData
+                .getData("text")
+                .match(/https:\/\/(?:[\w-]+\.)?tiktok\.com\/[^\s，。]+/gi);
+              if (links?.length === 1) {
+                e.preventDefault();
+                U(links[0]);
+                submit(links[0]);
+              }
+            }}
             onChange={(e) => U(e.target.value)}
           />
         </label>
@@ -95,7 +111,7 @@ export function Collector({ c }) {
         {err ||
           job?.message ||
           (hosted
-            ? "云端采集公开主页、作品和商品线索，自动更新研究台及账号看板。"
+            ? "粘贴单个 TikTok 链接即自动采集，手动输入后按回车。"
             : "自动核验公开身份、作品与商品线索，归档后更新看板。由本机请求公开来源。")}
       </div>
       {latest.length > 0 && (
@@ -141,7 +157,13 @@ export function SyncPanel({ c }) {
             : "尚未确认备份"}
         </small>
         <p>采集与编辑自动写入私有站点。GitHub 备份不含访客邮箱和分享凭据。</p>
-        {s.connected ? (
+        {s.automatic ? (
+          <p className="hint">
+            私库每小时检查变更，推送成功后确认版本。
+            {s.commit && " 最近提交 " + s.commit.slice(0, 8)}　
+            <a href="/#monitor">查看增长监控</a>
+          </p>
+        ) : s.connected ? (
           <Btn disabled={busy} onClick={() => run(false)} icon={RefreshCw}>
             同步工作区到 GitHub
           </Btn>

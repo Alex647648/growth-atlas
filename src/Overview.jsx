@@ -1,5 +1,5 @@
 import { Wall, clips } from "./Profile";
-import { live } from "./service";
+import { hosted, live } from "./service";
 import { analysis } from "./automatic";
 import React, { useState } from "react";
 import {
@@ -415,15 +415,21 @@ export function Overview({
       UsersRound,
     ],
     [
-      live ? "研究样本" : "作品样本",
-      fmt(total),
-      live
-        ? "归档作品 " +
-          fmt(rows.reduce((n, { a }) => n + clips(a).length, 0)) +
-          " 条 · 近期有效 " +
-          values.length +
-          " 条"
-        : "近期有效 " + values.length + " 条",
+      hosted ? "归档作品" : live ? "研究样本" : "作品样本",
+      fmt(
+        hosted
+          ? rows.reduce((n, { a }) => n + (a.profile?.archive?.length || 0), 0)
+          : total,
+      ),
+      hosted
+        ? "研究样本 " + fmt(total) + " 条 · 近期有效 " + values.length + " 条"
+        : live
+          ? "归档作品 " +
+            fmt(rows.reduce((n, { a }) => n + clips(a).length, 0)) +
+            " 条 · 近期有效 " +
+            values.length +
+            " 条"
+          : "近期有效 " + values.length + " 条",
       Film,
     ],
     [
@@ -575,6 +581,14 @@ export function Overview({
               </span>
             </Panel>
           ))}
+        </div>
+      )}
+      {home && hosted && (
+        <div className="serviceLink spread">
+          <span>
+            公开选样与人工研究分组独立统计。近期中位数采用所选窗口的「近期」组。
+          </span>
+          <a href="/#monitor">查看账号增长和采集异常</a>
         </div>
       )}
       {home && live && rows.some(({ a }) => a.profile) && (

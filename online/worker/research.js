@@ -4,7 +4,28 @@ const researchError = (message, status = 409) =>
 export async function workspace(store, board) {
   const state = await store.get(board.researchKey || "research/workspace");
   if (!state) throw researchError("尚未初始化私有研究工作区", 503);
-  return state.json();
+  const current = await state.json();
+  for (const a of current.db.accounts) {
+    const p = a.profile;
+    if (!p) continue;
+    if (
+      a.followers != null &&
+      a.followers !== p.followers &&
+      !a.history.some((x) => x.date === a.date && x.followers === a.followers)
+    )
+      a.history.push({
+        date: a.date,
+        followers: a.followers,
+        source: "旧档案",
+      });
+    const latest = a.scans?.[0],
+      comparison = board.health?.[p.uid]?.prev;
+    if (latest && latest.stamp === p.stamp && comparison)
+      latest.comparison = comparison;
+    a.followers = p.followers;
+    a.date = p.stamp.slice(0, 10);
+  }
+  return current;
 }
 async function publishDB(store, board, current, db) {
   if (!current?.db || db?.mode !== "local")
@@ -39,6 +60,7 @@ export async function recordCapture(store, board, capture, entry) {
   const cap = {
     ...p,
     url: "https://www.tiktok.com/@" + p.handle,
+    comparison: board.health?.[p.uid]?.prev || undefined,
     origin: source,
     warnings,
     samples,
@@ -46,16 +68,18 @@ export async function recordCapture(store, board, capture, entry) {
   const db = shared.mergeCapture(current.db, cap);
   const a = db.accounts[0];
   const previous = new Map((a.profile?.archive || []).map((x) => [x.id, x]));
-  const archive = entry.clips.slice(0, 500).map((x) => ({
+  const archive = entry.clips.slice(0, 3000).map((x) => ({
     ...x,
-    observed: x.featured
-      ? p.stamp
-      : previous.get(x.id)?.observed || entry.previous?.stamp || p.stamp,
+    observed:
+      x.observed ||
+      (x.featured
+        ? p.stamp
+        : previous.get(x.id)?.observed || entry.previous?.stamp || p.stamp),
   }));
   a.profile = {
     ...p,
     itemsStamp: p.stamp,
-    items: samples.slice(0, 10).map(({ id, caption, views }) => ({
+    items: samples.slice(0, 11).map(({ id, caption, views }) => ({
       id,
       caption,
       views,
@@ -112,6 +136,8 @@ function info(env, state) {
     dirty: !!state.dirty,
     syncedAt: state.syncedAt,
     connected,
+    automatic: state.automatic,
+    commit: state.commit,
     message: state.dirty
       ? "已保存到私有站点 · GitHub 待备份"
       : "私有站点 · 已备份至 GitHub",
@@ -172,12 +198,29 @@ export async function researchRequest(env, action, input) {
   if (!manifest?.etag) throw researchError("工作区不可用。", 503);
   const board = await manifest.json();
   let state = await workspace(store, board);
+  if (env.ATLAS_JOB_DIGEST) {
+    const receipt = await (await store.get("automation/receipt"))?.json();
+    state.dirty = receipt?.revision !== manifest.etag;
+    state.syncedAt = receipt?.at || state.syncedAt;
+    state.automatic = true;
+    state.commit = receipt?.commit;
+  }
   if (action === "workspace") return { ...info(env, state), db: state.db };
   if (action === "status") return info(env, state);
   if (!["save", "sync"].includes(action)) throw researchError("未知操作", 404);
   if (!input.rev || input.rev !== state.revision)
     throw researchError("另一个窗口已更新研究资料，请刷新后重试。");
   if (action === "save") {
+    if (input.db?.mode === "local" && Array.isArray(input.db.accounts)) {
+      for (const a of input.db.accounts) {
+        const old = state.db.accounts.find((x) => x.id === a.id);
+        if (!old?.profile) continue;
+        a.profile = old.profile;
+        a.scans = old.scans;
+        a.followers = old.profile.followers;
+        a.date = old.profile.stamp.slice(0, 10);
+      }
+    }
     state = await publishDB(store, board, state, input.db);
   } else {
     await backup(env, state);

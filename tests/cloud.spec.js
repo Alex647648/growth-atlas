@@ -27,6 +27,26 @@ const profile = {
 };
 const board = {
   owner: true,
+  health: {
+    8: {
+      prev: {
+        followers: 123,
+        likes: 1,
+        views: 321,
+        matched: 3,
+        added: 2,
+        since: stamp,
+      },
+      windows: { 1: null },
+      trend: [
+        [stamp, 136977],
+        ["2026-01-02T00:00:00Z", 137100],
+      ],
+      alerts: ["主页外链变化"],
+      details: 2,
+      covers: 4,
+    },
+  },
   stamp,
   cards: [
     profile,
@@ -73,6 +93,11 @@ test.beforeEach(async ({ page }) => {
       const data = {
         board,
         account: entry,
+        "studio/status": {
+          automatic: true,
+          dirty: true,
+          message: "GitHub 待备份",
+        },
         check: { ok: true },
         play: {},
         grants: { list: [] },
@@ -223,4 +248,42 @@ test("mobile, tablet and desktop controls, account actions and print", async ({
   await p.fill("#link", "https://www.tiktok.com/@demo.account");
   await p.click("#collect button");
   await expect(p.locator(".note")).toContainText("测试说明");
+});
+test("monitor works on small screens and pasted TikTok text starts just one capture", async ({
+  page: p,
+}) => {
+  await p.getByRole("link", { name: "增长监控" }).click();
+  await expect(p.locator(".watchRow")).toHaveCount(2);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await p.setViewportSize({ width, height: 840 });
+    await checkWidth(p);
+  }
+  await p.selectOption("#scopeFilter", "alerts");
+  await expect(p.locator(".watchRow")).toHaveCount(1);
+  await expect(p.locator(".watchRow")).toContainText("+321");
+  await p.selectOption("#horizon", "1");
+  await expect(p.locator(".watchRow")).toContainText("暂无基线");
+  await p.fill("#watchFind", "nothing");
+  await expect(p.locator("#watchList")).toContainText("当前筛选没有账号");
+  await p.fill("#watchFind", "demo");
+  await p.getByRole("link", { name: "查看报告" }).click();
+  await expect(p.locator(".note")).toContainText("测试说明");
+  await p.click(".breadcrumb button");
+  const requests = [];
+  p.on("request", (r) => {
+    if (r.url().endsWith("/api/collect")) requests.push(r.postDataJSON().link);
+  });
+  await p.locator("#link").evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "分享 https://vm.tiktok.com/example9/ 查看");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: dt,
+        cancelable: true,
+        bubbles: true,
+      }),
+    );
+  });
+  await expect(p.locator(".note")).toContainText("测试说明");
+  expect(requests).toEqual(["https://vm.tiktok.com/example9/"]);
 });

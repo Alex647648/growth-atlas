@@ -190,21 +190,32 @@ export function analysis(cap, prev) {
   const shareLeader = v
     .filter((p) => p.views > 0 && p.shares != null)
     .sort((a, b) => b.shares / b.views - a.shares / a.views)[0];
-  const change = prev
+  const cmp = cap.comparison;
+  const change = cmp
     ? "对比 " +
-      prev.stamp.slice(0, 10) +
+      cmp.since.slice(0, 10) +
       "，粉丝差 " +
-      fmt(
-        cap.followers != null && prev.followers != null
-          ? cap.followers - prev.followers
-          : null,
-      ) +
+      fmt(cmp.followers) +
       "，重合 " +
-      common.length +
+      cmp.matched +
       " 帖累计播放差 " +
-      fmt(delta) +
+      fmt(cmp.views) +
       "。仅为两次读数变化。"
-    : "首次自动采集。后续复查将按相同作品编号计算差值。";
+    : prev
+      ? "对比 " +
+        prev.stamp.slice(0, 10) +
+        "，粉丝差 " +
+        fmt(
+          cap.followers != null && prev.followers != null
+            ? cap.followers - prev.followers
+            : null,
+        ) +
+        "，重合 " +
+        common.length +
+        " 帖累计播放差 " +
+        fmt(delta) +
+        "。仅为两次读数变化。"
+      : "首次自动采集。后续复查将按相同作品编号计算差值。";
   const conversion = cards.length
     ? "商品卡点击率和结算订单"
     : route

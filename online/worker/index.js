@@ -1,3 +1,5 @@
+import { atlasMcp } from "./mcp.js";
+import { jobRequest, trackCollection } from "./jobs.js";
 import {
   workspace,
   recordCapture,
@@ -214,6 +216,27 @@ async function handler(request, env, ctx) {
     return deny(404);
   }
   if (request.method !== "POST") return deny(405);
+  if (p === "/mcp")
+    return atlasMcp(request, env, owner, () => allowed("owner-mcp", 6));
+  if (p.startsWith("/jobs/")) {
+    const secret = request.headers.get("x-atlas-job");
+    if (
+      id ||
+      email ||
+      request.headers.has("origin") ||
+      !valid(secret) ||
+      !valid(env.ATLAS_JOB_DIGEST) ||
+      (await hash(secret)) !== env.ATLAS_JOB_DIGEST
+    )
+      return deny();
+    try {
+      const payload = await request.text();
+      if (payload.length > 1000000) return deny(413);
+      return reply(await jobRequest(env, p.slice(6), JSON.parse(payload)));
+    } catch (e) {
+      return reply({ error: "后台任务未完成" }, e.status || 503);
+    }
+  }
   if (p.startsWith("/ingest/")) return ingest(request, env, p.slice(8));
   if (
     request.headers.get("x-atlas-view") !== "1" ||
@@ -256,19 +279,6 @@ async function handler(request, env, ctx) {
   }
   if (p === "/api/revoke" || p === "/api/grants") {
     if (grant || !owner) return deny();
-    if (p.startsWith("/api/studio/")) {
-      if (!owner || grant) return deny();
-      try {
-        return reply(
-          await researchRequest(env, p.slice("/api/studio/".length), input),
-        );
-      } catch (e) {
-        return reply(
-          { error: e.status ? e.message : "工作区暂时不可用，请稍后重试。" },
-          e.status || 503,
-        );
-      }
-    }
     if (p === "/api/revoke") {
       if (!valid(input.key)) return deny(400);
       await store.delete("grants/" + input.key);
@@ -296,7 +306,7 @@ async function handler(request, env, ctx) {
     if (!owner || grant) return deny();
     if (!allowed(ip + "-collect", 6))
       return reply({ error: "采集过于频繁，请稍后重试。" }, 429);
-    const task = runCollection(env, input.link, undefined, recordCapture)
+    const task = trackCollection(env, input.link)
       .then((result) => reply(result))
       .catch((e) =>
         e.status
@@ -312,7 +322,18 @@ async function handler(request, env, ctx) {
   if (p === "/api/check" && !grant && store.head) {
     const current = await store.head("data/board");
     if (!current) return deny();
-    return reply({ ok: true, revision: current.etag });
+    const receipt =
+      env.ATLAS_JOB_DIGEST && input.monitor === true
+        ? await read(store, "automation/receipt")
+        : null;
+    return reply({
+      ok: true,
+      revision: current.etag,
+      backup: receipt && {
+        syncedAt: receipt.at,
+        dirty: receipt.revision !== current.etag,
+      },
+    });
   }
   const manifest = await store.get("data/board");
   if (!manifest) return reply({ error: "正在等待首批云端档案" }, 503);
@@ -346,6 +367,8 @@ async function handler(request, env, ctx) {
   if (p === "/api/board")
     return reply({
       owner: !grant && owner,
+      health: !grant ? board.health : undefined,
+      failures: !grant ? board.failures : undefined,
       expires: grant?.expires,
       live: grant?.live === true,
       revision,
@@ -444,6 +467,8 @@ async function handler(request, env, ctx) {
   const entry = await read(store, "data/" + card.key);
   if (!entry || entry.uid !== card.uid) return deny(404);
   if (p === "/api/account") {
+    if (input.stamp && input.stamp !== card.stamp)
+      return reply({ error: "账号已有更新，请重新打开。" }, 409);
     if (!grant) {
       if (board.researchKey)
         return reply(attachResearch(entry, await workspace(store, board)));
@@ -467,6 +492,8 @@ async function handler(request, env, ctx) {
           published,
           region,
           featured,
+          detailStamp,
+          observed,
           pic,
           sku,
         }) => ({
@@ -482,6 +509,8 @@ async function handler(request, env, ctx) {
           published,
           region,
           featured,
+          detailStamp,
+          observed,
           pic,
           product: !!sku,
         }),

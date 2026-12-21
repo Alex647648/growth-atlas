@@ -43,8 +43,7 @@ export function clips(a) {
         caption: x.hook ? "拆解笔记 · " + x.hook : "",
       });
   }
-  for (const x of a.profile?.archive || [])
-    records.set(x.id, { ...records.get(x.id), ...x });
+
   for (const scan of [...a.scans].reverse())
     for (const x of scan.samples) {
       if (!/^\d{10,25}$/.test(x.id)) continue;
@@ -56,6 +55,12 @@ export function clips(a) {
         sku: x.sku || old?.sku,
       });
     }
+  for (const x of a.profile?.archive || [])
+    records.set(x.id, { ...records.get(x.id), ...x });
+  if (hosted && a.profile?.archive) {
+    const ids = new Set(a.profile.archive.map((x) => x.id));
+    for (const id of records.keys()) if (!ids.has(id)) records.delete(id);
+  }
   const first = (a.profile?.items || []).map((x) => {
     const r = records.get(x.id);
     records.delete(x.id);
@@ -488,6 +493,9 @@ function Player({ a, item }) {
           </div>
         )}
         <small>
+          {item.detailStamp &&
+            item.detailStamp !== item.observed &&
+            "互动详情沿用 " + stamp(item.detailStamp) + " · "}
           {extra === null
             ? "正在核验原帖详情…"
             : extra

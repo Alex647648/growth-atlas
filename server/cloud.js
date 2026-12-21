@@ -48,6 +48,7 @@ export class PrivateRepo {
   async read(existing) {
     await this.verify();
     const files = await this.call([this.base + "/contents"]);
+    this.managed = files.some((f) => f.name === ".atlas-state.json");
     const file = files.find((f) => f.name === "atlas.json.gz");
     if (!file) return { sha: null };
     if (file.sha === existing) return { sha: file.sha };
@@ -61,6 +62,8 @@ export class PrivateRepo {
   }
   async put(db, sha) {
     await this.verify();
+    if (this.managed)
+      throw Error("此私库由云端看板管理。本机修改已保留，请从研究台导入。");
     const workspace = Workspace.parse(db);
     if (workspace.mode !== "local") throw Error("请分开保存示例和私有研究数据");
     const data = Buffer.from(JSON.stringify(workspace));

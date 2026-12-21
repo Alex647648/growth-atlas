@@ -352,3 +352,139 @@ test("research workspace excludes visitors, protects edits and shares writes acr
   );
   assert.doesNotMatch(JSON.stringify(redacted), /owner-only|privateReview/);
 });
+
+import { measure } from "../worker/growth.js";
+test("daily growth uses overlapping works, retains unknowns and flags link changes", () => {
+  const before = {
+    stamp: "2026-12-01T18:00:00Z",
+    followers: 1000,
+    total: 1,
+    mid: 100,
+  };
+  const old = { clips: [{ id: "1", views: 10 }] };
+  const entry = {
+    clips: [
+      { id: "1", views: 40 },
+      { id: "2", views: 250000 },
+    ],
+  };
+  const h = measure(
+    {
+      stamp: "2026-12-02T18:00:00Z",
+      followers: 1120,
+      total: 2,
+      link: "https://example.org",
+    },
+    entry,
+    before,
+    old,
+  );
+  assert.equal(h.windows[1].views, 30);
+  assert.equal(h.windows[1].followers, 120);
+  assert.equal(h.prev.added, 1);
+  assert.equal(h.prev.likes, null);
+  assert.equal(h.windows[7], null);
+  assert.equal(h.windows[30], null);
+  assert.equal(h.alerts.length, 3);
+});
+test("automation requires dedicated service credentials and receipt never confirms a newer version", async () => {
+  const { call, env } = setup();
+  const key = "a".repeat(64);
+  env.ATLAS_JOB_DIGEST = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
+    ),
+    (x) => x.toString(16).padStart(2, "0"),
+  ).join("");
+  const run = (path, body = {}, headers = {}) =>
+    worker.fetch(
+      new Request(host + "/jobs/" + path, {
+        method: "POST",
+        headers: { "x-atlas-job": key, ...headers },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
+  const db = {
+    mode: "local",
+    version: 1,
+    accounts: [],
+    tests: [],
+    transfers: [],
+    flows: [],
+  };
+  await env.BUCKET.put(
+    "research/workspace",
+    JSON.stringify({ db, revision: "r1", githubSha: "f".repeat(40) }),
+  );
+  for (const extra of [
+    owner,
+    guest,
+    { origin: host },
+    { "x-atlas-job": "b".repeat(64) },
+  ])
+    assert.equal((await run("snapshot", {}, extra)).status, 403);
+  const { revision, expected } = await (await run("plan")).json();
+  assert.equal((await run("object", { key: "../grants" })).ok, false);
+  assert.equal((await run("commerce", { rows: [{ id: "feed-t" }] })).ok, false);
+  assert.equal(
+    (
+      await run("ack", {
+        revision,
+        expected,
+        sha: "e".repeat(40),
+        commit: "a".repeat(40),
+      })
+    ).ok,
+    true,
+  );
+  assert.equal((await call("studio/status", {}, owner)).dirty, false);
+  await call("studio/save", { rev: "r1", db }, owner);
+  assert.equal((await call("studio/status", {}, owner)).dirty, true);
+  assert.equal(
+    (
+      await run("ack", {
+        revision,
+        expected,
+        sha: "b".repeat(40),
+        commit: "a".repeat(40),
+      })
+    ).ok,
+    false,
+  );
+});
+test("chat tools permit only the owner to read growth, redacted reports or submit links", async () => {
+  const { env } = setup();
+  const mcp = (method, name, headers = {}, args = {}) =>
+    worker.fetch(
+      new Request(host + "/mcp", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          method,
+          id: 1,
+          params: { name, arguments: args },
+        }),
+      }),
+      env,
+    );
+  assert.equal((await (await mcp("tools/list")).json()).result.tools.length, 3);
+  for (const name of ["growth_watch", "account_report", "collect_tiktok"])
+    for (const h of [{}, guest, { ...owner, origin: host }])
+      assert.equal((await mcp("tools/call", name, h)).status, 403);
+  const r = await (
+    await mcp("tools/call", "account_report", owner, { handle: "user1" })
+  ).json();
+  assert.equal(r.result.isError, false);
+  assert.doesNotMatch(JSON.stringify(r), /privateReview|internal|confidential/);
+  assert.equal(
+    (
+      await (
+        await mcp("tools/call", "collect_tiktok", owner, {
+          link: "https://invalid.test",
+        })
+      ).json()
+    ).result.isError,
+    true,
+  );
+});

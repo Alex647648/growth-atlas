@@ -4,8 +4,11 @@ const code = [
   "contract.js",
   "metrics.js",
   "analysis.js",
+  "growth.js",
   "collect.js",
   "research.js",
+  "jobs.js",
+  "mcp.js",
   "index.js",
 ]
   .map((file) =>

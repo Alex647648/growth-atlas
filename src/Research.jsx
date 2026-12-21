@@ -553,7 +553,9 @@ function AccountResearch({ a, c, reportAccount }) {
         >
           {[
             { date: a.date, followers: a.followers, source: "账号档案" },
-            ...a.history,
+            ...a.history.filter(
+              (x) => x.date !== a.date || x.followers !== a.followers,
+            ),
           ]
             .sort((x, y) => y.date.localeCompare(x.date))
             .map((v, i) => (
@@ -565,7 +567,7 @@ function AccountResearch({ a, c, reportAccount }) {
               </div>
             ))}
           <p className="hint">
-            只比较同源快照。这里新增的追踪点独立于账号档案，修改基准请编辑账号。
+            只比较同源快照。手动追踪点独立保留，已采集的账号以公开主页的最新快照为准。
           </p>
         </Panel>
       )}

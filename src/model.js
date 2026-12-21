@@ -135,6 +135,14 @@ export const Capture = z.object({
   published: count,
   url,
   origin: title,
+  comparison: z
+    .object({
+      since: z.iso.datetime(),
+      followers: z.number().nullable(),
+      matched: count,
+      views: z.number().nullable(),
+    })
+    .optional(),
   stamp: z.iso.datetime(),
   warnings: z.array(str),
   samples: z
@@ -177,9 +185,10 @@ export const Profile = z.object({
       Capture.shape.samples.element.extend({
         id: z.string().regex(/^\d{10,25}$/),
         observed: z.iso.datetime(),
+        detailStamp: z.iso.datetime().optional(),
       }),
     )
-    .max(500)
+    .max(3000)
     .optional(),
   items: z
     .array(
@@ -191,7 +200,7 @@ export const Profile = z.object({
         height: count,
       }),
     )
-    .max(10),
+    .max(11),
 });
 export const Account = z.object({
   profile: Profile.optional(),

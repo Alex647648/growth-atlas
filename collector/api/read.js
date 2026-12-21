@@ -170,23 +170,25 @@ export async function capture(input) {
     raw = embed.value?.posts || [];
   const batch = new Map(raw.map((p) => [p.id, p]));
   const details = new Map();
-  if (!raw.length && info.value) {
+  // A single recent-feed lookup can cover most of the homepage.
+  if (info.value || raw.length) {
     try {
       await delay(1100);
       const feed = await json(
-        "https://www.tikwm.com/api/user/posts?unique_id=" + h + "&count=10",
+        "https://www.tikwm.com/api/user/posts?unique_id=" + h + "&count=30",
         5500,
       );
-      for (const d of (feed.videos || []).slice(0, 10)) {
+      for (const d of (feed.videos || []).slice(0, 30)) {
         if (!safeId(d.video_id || d.id) || d.privateItem || d.private_item)
           continue;
         const id = d.video_id || d.id;
         const data = { ...d, id };
         if (!itemRow({ id }, data, u).detail) continue;
-        batch.set(id, { id });
         details.set(id, data);
+        if (raw.length && !batch.has(id) && id !== item) continue;
+        if (!batch.has(id) && batch.size < 10) batch.set(id, { id });
       }
-      if (batch.size) source = "公开作品索引";
+      if (!raw.length && batch.size) source = "公开作品索引";
     } catch {}
   }
   if (!batch.size) source = "原帖复核";
@@ -194,17 +196,23 @@ export async function capture(input) {
   let misses = 0,
     last = 0;
   const rows = [];
+  const cached = new Set(
+    Array.isArray(input.known) ? input.known.filter(safeId).slice(0, 500) : [],
+  );
+  let attempts = 0;
   for (const p of batch.values()) {
     let d = details.get(p.id);
     if (
       !d &&
-      misses < 2 &&
+      (attempts < (cached.size ? 3 : 10) || item === p.id) &&
+      (misses < 2 || item === p.id) &&
       Date.now() - start < 20000 &&
       (info.value || !raw.length || item === p.id)
     ) {
       try {
         await delay(Math.max(0, 1100 - (Date.now() - last)));
         last = Date.now();
+        attempts++;
         const v = await json(postUrl(h, p.id), 4500);
         if (v.privateItem || v.private_item || !itemRow(p, v, u).detail)
           throw Error();
@@ -231,16 +239,48 @@ export async function capture(input) {
       "已识别主页，但尚未取得可核验的公开作品。请尝试该账号的公开视频链接。原档案已保留。",
     );
   const avatar = await avatarPromise;
+  const tinyIds = new Set(
+    Array.isArray(input.tinyIds)
+      ? input.tinyIds.filter(safeId).slice(0, 3)
+      : [],
+  );
   const samples = await runPool(rows, async ({ row, urls }, i) => ({
     ...row,
-    ...(Date.now() - start < 43000
+    ...((!cached.has(row.id) || (i < 3 && !tinyIds.has(row.id))) &&
+    Date.now() - start < 43000
       ? await image(urls, false, i < 3)
       : { pic: "", tiny: "" }),
   }));
+  // Supplemental observations never displace the profile sample.
+  const extra = [];
+  if (Number.isFinite(Date.parse(input.since))) {
+    const archived = new Set(
+      Array.isArray(input.archived)
+        ? input.archived.filter(safeId).slice(0, 500)
+        : [],
+    );
+    let fetched = 0;
+    for (const [id, d] of details) {
+      if (batch.has(id) || extra.length >= 20) continue;
+      const row = itemRow({ id }, d, u);
+      if (
+        !row.detail ||
+        row.views == null ||
+        (!archived.has(id) &&
+          !(Date.parse(row.published) > Date.parse(input.since)))
+      )
+        continue;
+      const pic =
+        !cached.has(id) && fetched++ < 3 && Date.now() - start < 32000
+          ? (await image([d.cover, d.origin_cover, d.images?.[0]])).pic
+          : "";
+      extra.push({ ...row, pic });
+    }
+  }
   const warnings = [];
   if (samples.some((x) => !x.detail))
     warnings.push("部分互动、发布时间和商品信息未返回，分析仅使用可核实字段。");
-  if (!avatar.pic || samples.some((x) => !x.pic))
+  if (!avatar.pic || samples.some((x) => !x.pic && !cached.has(x.id)))
     warnings.push("部分图片未返回，优先沿用同一账号或作品的原有图片。");
   if (!info.value && !web.value) warnings.push("待复核简介外链及作品总量。");
   if (item && !samples.some((x) => x.id === item))
@@ -258,7 +298,7 @@ export async function capture(input) {
     published: n(stats?.videoCount),
     stamp: new Date().toISOString(),
   };
-  return { profile, avatar, samples, source, warnings };
+  return { profile, avatar, samples, source, warnings, extra };
 }
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
@@ -287,15 +327,13 @@ export default async function handler(req, res) {
         !d.author?.id
       )
         return res.status(404).json({});
-      return res
-        .status(200)
-        .json({
-          id: item,
-          uid: String(d.author.id),
-          src: allowed(d.wmplay) || allowed(d.play),
-          photos: (d.images || []).slice(0, 40).map(allowed).filter(Boolean),
-          music: clean(d.music_info?.title, 180),
-        });
+      return res.status(200).json({
+        id: item,
+        uid: String(d.author.id),
+        src: allowed(d.wmplay) || allowed(d.play),
+        photos: (d.images || []).slice(0, 40).map(allowed).filter(Boolean),
+        music: clean(d.music_info?.title, 180),
+      });
     }
     const value = await capture(input);
     const payload = JSON.stringify(value);

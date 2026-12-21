@@ -140,7 +140,7 @@ export function itemRow(p, d, user) {
   return {
     id: p.id,
     caption: clean(d?.title || p.desc, 950),
-    views: n(d?.play_count) ?? n(p.playCount),
+    views: n(p.playCount) ?? n(d?.play_count),
     likes: n(d?.digg_count),
     comments: n(d?.comment_count),
     shares: n(d?.share_count),

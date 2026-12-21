@@ -443,6 +443,25 @@ function Data({ a, c }) {
         </div>
       </Panel>
       <Panel title="渠道报表对接">
+        {hosted && (
+          <>
+            <Field
+              label="关联账号"
+              value={a?.id || ""}
+              onChange={(e) => c.select(e.target.value)}
+              options={db.accounts.map((x) => [x.id, x.name])}
+            />
+            <p>
+              {db.flows.filter((x) => x.account === a?.id).length
+                ? "本账号已记录 " +
+                  db.flows.filter((x) => x.account === a?.id).length +
+                  " 条经营汇总。"
+                : "未接入此账号的授权交易数据，订单和成交额未知。"}{" "}
+              私库 inbox 中的 JSON
+              会自动导入，更新同一记录时请保留原编号。仅使用已授权的汇总数据，不含买家信息。
+            </p>
+          </>
+        )}
         {a?.routes.length ? (
           <>
             <p>
@@ -462,6 +481,40 @@ function Data({ a, c }) {
               >
                 经营模板
               </Btn>
+              {hosted && (
+                <Btn
+                  onClick={() =>
+                    download(
+                      "channels.json",
+                      JSON.stringify(
+                        a.routes.map((r) => ({
+                          id: "feed-" + crypto.randomUUID(),
+                          account: a.id,
+                          route: r.id,
+                          start: today(),
+                          end: today(),
+                          campaign: "",
+                          source: "",
+                          model: "自营",
+                          currency: "USD",
+                          sku: r.sku || "",
+                          orders: null,
+                          gmv: null,
+                          visits: null,
+                          clicks: null,
+                          approved: null,
+                          refund: null,
+                        })),
+                        null,
+                        2,
+                      ),
+                      "application/json",
+                    )
+                  }
+                >
+                  私库自动导入模板
+                </Btn>
+              )}
               <label className="btn">
                 导入经营 CSV
                 <input
@@ -847,7 +900,11 @@ function App({ boot }) {
         zone: "PT",
         followers: null,
       },
-      af,
+      hosted && v?.profile
+        ? af.filter(
+            ([k]) => !["date", "followers", "handle", "platform"].includes(k),
+          )
+        : af,
       (x) => {
         let y = { ...x, handle: x.handle.trim().replace(/^@/, "") };
         if (account(y)) open(x.id);
@@ -979,6 +1036,12 @@ function App({ boot }) {
           ))}
         </nav>
         <div className="asideBottom">
+          {hosted && (
+            <a className="cloudHome" href="/#monitor">
+              <UsersRound size={17} />
+              <span>增长监控</span>
+            </a>
+          )}
           {privateSite && (
             <a
               className="cloudHome"

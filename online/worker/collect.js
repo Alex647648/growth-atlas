@@ -1,3 +1,4 @@
+import { measure } from "./growth.js";
 import { analysis } from "./analysis.js";
 
 const problem = (message, status = 422) =>
@@ -25,7 +26,7 @@ const linkForReader = (value) => {
     throw problem("仅支持 TikTok 官方 HTTPS 主页、作品和分享链接。", 400);
   return u.origin + u.pathname;
 };
-export async function readPublic(env, link, play = false) {
+export async function readPublic(env, link, play = false, cache = {}) {
   const url = env.ATLAS_READER_URL;
   if (
     !/^https:\/\/[a-z0-9-]+\.vercel\.app\/api\/read$/.test(url) ||
@@ -39,7 +40,7 @@ export async function readPublic(env, link, play = false) {
       "content-type": "application/json",
       "x-atlas-key": env.ATLAS_READER_KEY,
     },
-    body: JSON.stringify({ link, play }),
+    body: JSON.stringify({ link, play, ...cache }),
     signal: AbortSignal.timeout(play ? 7500 : 62000),
   });
   if (result.status === 422)
@@ -49,24 +50,92 @@ export async function readPublic(env, link, play = false) {
 }
 function prepare(capture, prior, oldEntry) {
   const { profile, avatar, samples, source, warnings = [] } = capture;
+  capture.warnings = warnings;
   const known = new Map((oldEntry?.clips || []).map((p) => [p.id, p]));
+  if (prior) {
+    for (const k of ["published", "likes", "followers", "following"]) {
+      if (profile[k] == null && prior[k] != null) {
+        profile[k] = prior[k];
+        warnings.push(
+          "沿用上次" +
+            {
+              published: "作品总数",
+              likes: "获赞",
+              followers: "粉丝",
+              following: "关注",
+            }[k] +
+            "，本次未返回。",
+        );
+      }
+    }
+    if (!profile.link && warnings.some((w) => w.includes("待复核简介外链")))
+      profile.link = prior.link;
+  }
   const prev = prior && {
     stamp: prior.stamp,
     followers: prior.followers,
-    samples: oldEntry.clips.filter((x) => x.featured),
+    samples: oldEntry.clips.some((x) => x.featured)
+      ? oldEntry.clips.filter((x) => x.featured)
+      : oldEntry.clips,
   };
-  const stat = analysis({ ...profile, samples }, prev);
+
+  const oldTiny = new Map(
+    (prev?.samples || [])
+      .slice(0, 3)
+      .map((x, i) => [x.id, prior.thumbs?.[i]?.pic]),
+  );
+  let carried = 0;
   const clips = samples.map(({ tiny, ...post }) => {
     const old = known.get(post.id);
     known.delete(post.id);
+    if (!post.detail && old?.detail) {
+      for (const k of [
+        "seconds",
+        "published",
+        "region",
+        "sku",
+        "likes",
+        "comments",
+        "shares",
+        "saves",
+        "ad",
+      ])
+        post[k] = old[k];
+      post.detail = true;
+      post.detailStamp = old.detailStamp || old.observed || prior.stamp;
+      carried++;
+    } else if (post.detail) post.detailStamp = profile.stamp;
     return {
       ...post,
+      observed: profile.stamp,
       featured: true,
       pic: post.pic || old?.pic || "",
       photo: post.detail ? post.photo : old?.photo || post.photo,
     };
   });
+  for (const post of capture.extra || []) {
+    const old = known.get(post.id);
+    known.delete(post.id);
+    clips.push({
+      ...post,
+      featured: false,
+      observed: profile.stamp,
+      detailStamp: profile.stamp,
+      pic: post.pic || old?.pic || "",
+    });
+  }
+  if (capture.extra?.length)
+    warnings.push(
+      "另复核 " +
+        capture.extra.length +
+        " 条同账号作品，计入归档，不混入主页选样。",
+    );
   for (const p of known.values()) clips.push({ ...p, featured: false });
+  if (carried)
+    warnings.push(
+      carried + " 条作品保留旧互动详情，自动分析仅采用本次返回的数据。",
+    );
+  const stat = analysis({ ...profile, samples }, prev);
   const report = {
     n: samples.length,
     source,
@@ -85,10 +154,7 @@ function prepare(capture, prior, oldEntry) {
     total: clips.length,
     mid: stat.mid,
     thumbs: samples.slice(0, 3).map((p, i) => ({
-      pic:
-        p.tiny ||
-        (prev?.samples[i]?.id === p.id ? prior.thumbs?.[i]?.pic : "") ||
-        "",
+      pic: p.tiny || oldTiny.get(p.id) || "",
       views: p.views,
     })),
   };
@@ -121,11 +187,34 @@ function prepare(capture, prior, oldEntry) {
 export async function runCollection(env, value, reader = readPublic, record) {
   const link = linkForReader(value);
   const store = env.BUCKET;
-  const capture = await reader(env, link, false);
-  const { profile: p, samples } = capture;
+
   const requested = new URL(link).pathname
     .match(/^\/@([\w.]+)/)?.[1]
     ?.toLowerCase();
+  let cache = {};
+  if (requested && reader === readPublic) {
+    const b = await (await store.get("data/board"))?.json(),
+      c = b?.cards.find((c) => c.handle === requested);
+    if (c) {
+      const old = await (await store.get("data/" + c.key))?.json();
+      if (old?.uid === c.uid) {
+        cache = {
+          since: c.stamp,
+          known: old.clips
+            .filter((x) => x.pic)
+            .slice(0, 500)
+            .map((x) => x.id),
+          archived: old.clips.slice(0, 500).map((x) => x.id),
+          tinyIds: old.clips
+            .slice(0, 3)
+            .filter((x, i) => c.thumbs?.[i]?.pic)
+            .map((x) => x.id),
+        };
+      }
+    }
+  }
+  const capture = await reader(env, link, false, cache);
+  const { profile: p, samples, extra = [] } = capture;
   if (
     !p ||
     typeof p.uid !== "string" ||
@@ -135,18 +224,26 @@ export async function runCollection(env, value, reader = readPublic, record) {
     !Number.isFinite(Date.parse(p.stamp)) ||
     !Array.isArray(samples) ||
     !samples.length ||
-    samples.length > 12 ||
-    samples.some(
+    samples.length > 11 ||
+    !Array.isArray(extra) ||
+    extra.length > 20 ||
+    extra.some((x) => !x.detail || !Number.isSafeInteger(x.views)) ||
+    [...samples, ...extra].some(
       (s) =>
         typeof s.id !== "string" ||
         !/^\d{10,25}$/.test(s.id) ||
         typeof s.caption !== "string" ||
         (!s.detail && !Number.isSafeInteger(s.views)),
     ) ||
-    new Set(samples.map((s) => s.id)).size !== samples.length
+    new Set([...samples, ...extra].map((s) => s.id)).size !==
+      samples.length + extra.length
   )
     throw problem("没有通过账号与作品核验。原有档案保持不变。");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt)
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.round((50 + Math.random() * 150) * attempt)),
+      );
     const obj = await store.get("data/board");
     if (!obj?.etag) throw problem("未能确认云端索引版本，已停止写入。", 503);
     const board = await obj.json();
@@ -162,7 +259,15 @@ export async function runCollection(env, value, reader = readPublic, record) {
       prior && (await (await store.get("data/" + prior.key))?.json());
     if (prior && oldEntry?.uid !== prior.uid)
       throw problem("历史档案未能核验，已停止写入。", 409);
-    const { entry, card, added } = prepare(capture, prior, oldEntry);
+    const batch = {
+      ...capture,
+      profile: { ...p },
+      warnings: [...(capture.warnings || [])],
+    };
+    const { entry, card, added } = prepare(batch, prior, oldEntry);
+    board.health ??= {};
+    board.health[p.uid] = measure(card, entry, prior, oldEntry, batch.warnings);
+    if (board.failures) delete board.failures[p.uid];
     const bytes = JSON.stringify(entry);
     const digest = await crypto.subtle.digest(
       "SHA-256",
@@ -178,7 +283,7 @@ export async function runCollection(env, value, reader = readPublic, record) {
     const account =
       record &&
       (board.researchKey || (await store.head?.("research/workspace")))
-        ? await record(store, board, capture, entry)
+        ? await record(store, board, batch, entry)
         : undefined;
     board.stamp = new Date().toISOString();
     const saved = await store.put("data/board", JSON.stringify(board), {
@@ -192,7 +297,7 @@ export async function runCollection(env, value, reader = readPublic, record) {
         total: card.total,
         count: samples.length,
         updated: !!prior,
-        warnings: capture.warnings || [],
+        warnings: batch.warnings,
       };
   }
   throw problem("其他窗口正在更新账号库，请稍后重试。", 409);

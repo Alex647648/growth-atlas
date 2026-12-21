@@ -115,7 +115,9 @@ function paintCollection() {
   if (line)
     line.textContent =
       message ||
-      ($("#collect") ? "支持主页、短链和作品链接，重复采集保留历史记录。" : "");
+      ($("#collect")
+        ? "粘贴单个 TikTok 链接即自动采集，手动输入后按回车。"
+        : "");
   for (const el of document.querySelectorAll(
     "#collect input,#collect button,[data-act=refresh]",
   ))
@@ -274,6 +276,15 @@ function home() {
  <button data-act="reset" class="clear" hidden>重置</button><small id="count"></small></div>
  <div class="cards"></div>
  <footer>档案同步于 ${time(board.stamp)} · 横线表示未获取数据</footer>`;
+  $("#link").onpaste = (e) => {
+    const links = e.clipboardData
+      .getData("text")
+      .match(/https:\/\/(?:[\w-]+\.)?tiktok\.com\/[^\s，。]+/gi);
+    if (links?.length !== 1 || collecting) return;
+    e.preventDefault();
+    $("#link").value = draft = links[0];
+    collect(draft);
+  };
   $("#link").oninput = (e) => {
     draft = e.target.value;
   };
@@ -337,7 +348,7 @@ async function peek(a, i) {
   const run = ++playId;
   popup("<h2>作品预览</h2>", empty("正在读取作品…"));
   try {
-    const result = await api("account", { uid: a.uid });
+    const result = await api("account", { uid: a.uid, stamp: a.stamp });
     if (run !== playId || !dialog.open || expired) return;
     if (
       (result.itemsStamp &&
@@ -366,18 +377,32 @@ async function navigate(preserve = false, reportFirst = false) {
   const page = location.hash.slice(1);
   $("#nav").innerHTML = board.owner
     ? '<a class="studioLink" href="/studio">完整研究台</a>' +
-      btn("home", "账号库", page === "permissions" ? "" : "active") +
+      btn(
+        "home",
+        "账号库",
+        ["permissions", "monitor"].includes(page) ? "" : "active",
+      ) +
+      '<a href="#monitor" class="' +
+      (page === "monitor" ? "active" : "") +
+      '">增长监控</a>' +
       btn("manage", "分享管理", page === "permissions" ? "active" : "") +
       '<a class="sub" href="/signout-with-chatgpt?return_to=%2F" target="_top">退出</a>'
     : "";
   if (!preserve) scrollTo(0, 0);
+  if (board.owner && page === "monitor") {
+    card = entry = null;
+    return monitor(run);
+  }
   if (board.owner && page === "permissions") {
     card = entry = null;
     return grants(run);
   }
   const a = board.owner
     ? board.cards.find(
-        (x) => page === "account=" + x.handle || page === "invite=" + x.handle,
+        (x) =>
+          page === "report=" + x.handle ||
+          page === "account=" + x.handle ||
+          page === "invite=" + x.handle,
       )
     : board.cards[0];
   if (!a && page.startsWith("invite="))
@@ -393,14 +418,17 @@ async function navigate(preserve = false, reportFirst = false) {
     }
     return;
   }
-  const showReport = reportFirst || openReport,
+  const showReport =
+      reportFirst || openReport || location.hash.startsWith("#report="),
     showAll = openArchive;
   openReport = false;
   openArchive = false;
   view.innerHTML = empty("正在读取作品与报告…");
-  const result = await api("account", { uid: a.uid }).catch((e) => {
-    if (run === serial) fail(e);
-  });
+  const result = await api("account", { uid: a.uid, stamp: a.stamp }).catch(
+    (e) => {
+      if (run === serial) fail(e);
+    },
+  );
   if (!result) return;
   if (run !== serial) return;
   const keep = preserve && card?.uid === a.uid;
@@ -419,6 +447,7 @@ async function navigate(preserve = false, reportFirst = false) {
   <button type="button" class="avatarButton" data-act="zoom" aria-label="放大头像">${img(entry.avatar || a.avatar, "avatar", a.name)}</button>
   <div class="content"><div class="spread">${title}<div class="row"><span class="tag">${esc(a.niche)}</span><small>${esc(a.area === "待核" ? "" : a.area)}</small></div></div>
   ${profileNumbers(a, true)}
+  ${board.owner ? '<a href="#monitor">增长监控 · 上次粉丝变化 ' + difference(board.health?.[a.uid]?.prev?.followers) + "</a>" + healthLine(a) : ""}
   <p dir="auto">${esc(a.bio || "未获取公开简介")}</p>${bioLink(a)}
   <small>主页快照 · ${time(a.stamp)} · 已归档 ${entry.clips.length} 条作品</small></div>
   <div class="heroActions">${external(origin(a), "TikTok 主页")}${board.owner ? `<a href="/studio#account=${encodeURIComponent(a.handle)}">编辑研究档案</a>` + btn("refresh", "重新采集") + btn("share", "创建分享", "primary") : ""}</div>
@@ -606,7 +635,7 @@ async function watch(i, items = playRows, account = playerAccount) {
  ]
    .map(([k, v]) => `<div><small>${k}</small><b>${fmt(v)}</b></div>`)
    .join("")}</div>
- ${x.sku ? "商品 ID　" + esc(x.sku) : ""}<small>归档时的公开读数，横线代表未获取。</small></div></div>`,
+ ${x.sku ? "商品 ID　" + esc(x.sku) : ""}<small>归档时的公开读数，横线代表未获取。${x.detailStamp && x.detailStamp !== x.observed ? " 互动详情沿用 " + time(x.detailStamp) : ""}</small></div></div>`,
   );
   const r = await api("play", { uid: account.uid, clip: x.id }).catch(
     () => ({}),
@@ -831,7 +860,14 @@ async function boot() {
     checking = true;
     const current = board;
     try {
-      const status = await api("check");
+      const status = await api("check", {
+        monitor: location.hash === "#monitor",
+      });
+      if (status.backup && $("#lastBackup") && board.owner)
+        $("#lastBackup").textContent =
+          (status.backup.dirty ? "GitHub 待备份" : "GitHub 已确认") +
+          " · " +
+          time(status.backup.syncedAt);
       if (
         expired ||
         current !== board ||
@@ -867,3 +903,141 @@ async function boot() {
   await navigate();
 }
 boot().catch(fail);
+
+let horizon = "prev",
+  scopeFilter = "all",
+  monitorSearch = "";
+function difference(n) {
+  return n == null ? "—" : (n > 0 ? "+" : "") + fmt(n);
+}
+function plot(trend) {
+  const values = (trend || []).filter((x) => Number.isFinite(x[1]));
+  if (values.length < 2) return "<small>待积累</small>";
+  const nums = values.map((x) => x[1]),
+    low = Math.min(...nums),
+    range = Math.max(...nums) - low;
+  const points = nums
+    .map((x, i) =>
+      [
+        (i * 92) / (nums.length - 1) + 2,
+        range ? 30 - (26 * (x - low)) / range : 16,
+      ].join(","),
+    )
+    .join(" ");
+  return (
+    '<svg viewBox="0 0 96 34" width="96" height="34" role="img" aria-label="每日粉丝趋势"><polyline points="' +
+    points +
+    '" fill="none" stroke="#6550df" stroke-width="2.4"/></svg>'
+  );
+}
+function healthLine(a) {
+  const h = board.health?.[a.uid],
+    failure = board.failures?.[a.uid];
+  const tips = [
+    failure && time(failure.stamp) + " " + failure.reason,
+    ...(h?.alerts || []),
+    ...(h?.missing?.length ? ["缺少" + h.missing.join("、")] : []),
+    ...(h?.warnings || []),
+  ].filter(Boolean);
+  return (
+    tips.map((x) => "<small>" + esc(x) + "</small>").join("") ||
+    "<small>" + (h ? "本次未报告异常" : "等待首次巡检") + "</small>"
+  );
+}
+function monitorTable() {
+  const list = board.cards
+    .map((a) => {
+      const h = board.health?.[a.uid],
+        failed = board.failures?.[a.uid];
+      return {
+        a,
+        h,
+        failed,
+        late: Date.now() - Date.parse(a.stamp) > 26 * 3600000,
+        d: horizon === "prev" ? h?.prev : h?.windows?.[horizon],
+      };
+    })
+    .filter(
+      ({ a, h, failed, late }) =>
+        [a.name, a.handle, a.niche]
+          .join(" ")
+          .toLowerCase()
+          .includes(monitorSearch.toLowerCase()) &&
+        (scopeFilter === "all" ||
+          (scopeFilter === "alerts"
+            ? h?.alerts?.length
+            : scopeFilter === "errors"
+              ? failed || late
+              : scopeFilter === "added"
+                ? h?.prev?.added > 0
+                : h?.warnings?.length ||
+                  h?.missing?.length ||
+                  h?.covers < a.total ||
+                  h?.details < a.total)),
+    )
+    .sort(
+      (a, b) =>
+        Number(!!b.failed) - Number(!!a.failed) ||
+        (b.d?.followers ?? -Infinity) - (a.d?.followers ?? -Infinity),
+    );
+  $("#watchList").innerHTML =
+    list
+      .map(
+        ({ a, h, failed, late, d }) => `<article class="watchRow">
+ <div><a href="#account=${a.handle}">${identity(a)}</a><small>${time(a.stamp)}${late ? " · 超过 26 小时" : ""}</small></div>
+ <div><small>粉丝 · ${fmt(a.followers)}</small>${plot(h?.trend)}<b>${difference(d?.followers)}</b></div>
+ <div><small>获赞变化</small><b>${difference(d?.likes)}</b><small>新增归档 ${fmt(d?.added)}</small></div>
+ <div><small>同帖播放变化</small><b>${difference(d?.views)}</b><small>${d ? d.matched + " 条重合 · 基线 " + time(d.since) : "暂无基线"}</small></div>
+ <div class="coverage"><strong>${failed ? "采集失败" : h?.alerts?.length ? "增长提醒" : "数据覆盖"}</strong><small>封面 ${fmt(h?.covers)} / ${a.total}　详情 ${fmt(h?.details)} / ${a.total}</small>${healthLine(a)}</div>
+ <a href="#report=${a.handle}">查看报告</a></article>`,
+      )
+      .join("") || empty("当前筛选没有账号");
+}
+async function monitor(run) {
+  const status = await api("studio/status");
+  if (run !== serial) return;
+  const health = Object.values(board.health || {});
+  view.innerHTML = `<div class="libraryHead"><div><h1>增长监控</h1><p>每日复查公开选样，按作品编号计算重合播放变化。</p></div>
+  <a id="lastBackup" href="/studio#page=8">${esc(status.message)}${status.syncedAt ? "<small>最近备份 " + time(status.syncedAt) + "</small>" : ""}</a></div>
+  ${stats([
+    ["已跟踪账号", board.cards.length],
+    ["上次新增归档", health.reduce((n, h) => n + (h.prev?.added || 0), 0)],
+    ["增长提醒账号", health.filter((x) => x.alerts?.length).length],
+    ["采集失败", Object.keys(board.failures || {}).length],
+  ])}
+  <div class="tools watchTools"><input type="search" aria-label="查找监控账号" id="watchFind" placeholder="昵称、账号或垂类" value="${esc(monitorSearch)}">
+  <select aria-label="对比时间" id="horizon">${opts(
+    [
+      ["prev", "与上次对比"],
+      ["1", "近 24 小时"],
+      ["7", "近 7 天"],
+      ["30", "近 30 天"],
+    ],
+    horizon,
+  )}</select>
+  <select aria-label="监控状态" id="scopeFilter">${opts(
+    [
+      ["all", "全部状态"],
+      ["alerts", "增长或外链提醒"],
+      ["added", "有新增作品"],
+      ["errors", "失败或过期"],
+      ["missing", "数据待补全"],
+    ],
+    scopeFilter,
+  )}</select></div>
+  <p class="watchHelp">已建立 ${health.length} 个账号的监控记录。按最近的有效快照对比，24 小时允许相差 6 小时，7 天及 30 天允许相差 1 天。横线表示无可比数据。新增归档包括首次发现的旧作品。</p>
+  <div id="watchList"></div>`;
+  $("#horizon").onchange = (e) => {
+    horizon = e.target.value;
+    monitorTable();
+  };
+  $("#scopeFilter").onchange = (e) => {
+    scopeFilter = e.target.value;
+    monitorTable();
+  };
+  $("#watchFind").oninput = (e) => {
+    monitorSearch = e.target.value;
+    monitorTable();
+  };
+  monitorTable();
+}
