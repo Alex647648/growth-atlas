@@ -12,7 +12,7 @@ const esc = (x) =>
       ],
   );
 const fmt = (x) =>
-  x == null ? "—" : x.toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+  x == null ? "—" : x.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const short = (x) =>
   x >= 1e8 ? fmt(x / 1e8) + "亿" : x >= 1e4 ? fmt(x / 1e4) + "万" : fmt(x);
 const time = (x) => new Date(x).toLocaleString("zh-CN", { hour12: false });
@@ -365,7 +365,8 @@ async function navigate(preserve = false, reportFirst = false) {
   dialog.close();
   const page = location.hash.slice(1);
   $("#nav").innerHTML = board.owner
-    ? btn("home", "账号库", page === "permissions" ? "" : "active") +
+    ? '<a class="studioLink" href="/studio">完整研究台</a>' +
+      btn("home", "账号库", page === "permissions" ? "" : "active") +
       btn("manage", "分享管理", page === "permissions" ? "active" : "") +
       '<a class="sub" href="/signout-with-chatgpt?return_to=%2F" target="_top">退出</a>'
     : "";
@@ -375,8 +376,12 @@ async function navigate(preserve = false, reportFirst = false) {
     return grants(run);
   }
   const a = board.owner
-    ? board.cards.find((x) => page === "account=" + x.handle)
+    ? board.cards.find(
+        (x) => page === "account=" + x.handle || page === "invite=" + x.handle,
+      )
     : board.cards[0];
+  if (!a && page.startsWith("invite="))
+    notify("云端未找到此账号，请先采集或同步。");
   if (!a) {
     home();
     if (!preserve && focusUid) {
@@ -416,9 +421,13 @@ async function navigate(preserve = false, reportFirst = false) {
   ${profileNumbers(a, true)}
   <p dir="auto">${esc(a.bio || "未获取公开简介")}</p>${bioLink(a)}
   <small>主页快照 · ${time(a.stamp)} · 已归档 ${entry.clips.length} 条作品</small></div>
-  <div class="heroActions">${external(origin(a), "TikTok 主页")}${board.owner ? btn("refresh", "重新采集") + btn("share", "创建分享", "primary") : ""}</div>
+  <div class="heroActions">${external(origin(a), "TikTok 主页")}${board.owner ? `<a href="/studio#account=${encodeURIComponent(a.handle)}">编辑研究档案</a>` + btn("refresh", "重新采集") + btn("share", "创建分享", "primary") : ""}</div>
   </section>${board.owner ? '<small id="progress" role="status"></small>' : ""}<div class="tabs" aria-label="账号内容"></div><section id="content"></section>`;
   renderTab();
+  if (board.owner && page === "invite=" + a.handle) {
+    history.replaceState(null, "", "#account=" + a.handle);
+    share(a);
+  }
 }
 function renderTab() {
   $(".tabs").innerHTML = [

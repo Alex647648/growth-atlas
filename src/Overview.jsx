@@ -1,4 +1,4 @@
-import { Wall } from "./Profile";
+import { Wall, clips } from "./Profile";
 import { live } from "./service";
 import { analysis } from "./automatic";
 import React, { useState } from "react";
@@ -351,6 +351,7 @@ function Donut({ rows, choose }) {
   );
 }
 export function Overview({
+  share,
   db,
   open,
   go,
@@ -388,7 +389,7 @@ export function Overview({
         ]
           .join(" ")
           .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+          .includes(query.trim().replace(/^@/, "").toLowerCase()),
     )
     .map((a) => ({ a, s: stats(a, n, windowName) }));
   const values = rows.flatMap((x) => x.s.v),
@@ -413,7 +414,18 @@ export function Overview({
       new Set(rows.map((x) => x.a.niche)).size + " 个垂类",
       UsersRound,
     ],
-    ["作品样本", fmt(total), "近期有效 " + values.length + " 条", Film],
+    [
+      live ? "研究样本" : "作品样本",
+      fmt(total),
+      live
+        ? "归档作品 " +
+          fmt(rows.reduce((n, { a }) => n + clips(a).length, 0)) +
+          " 条 · 近期有效 " +
+          values.length +
+          " 条"
+        : "近期有效 " + values.length + " 条",
+      Film,
+    ],
     [
       "近期播放中位数",
       short(median(values)),
@@ -576,6 +588,7 @@ export function Overview({
           <Wall
             rows={rows.filter(({ a }) => a.profile).slice(0, 4)}
             open={open}
+            share={share}
             compact
           />
         </section>
@@ -603,7 +616,7 @@ export function Overview({
         className="tablePanel"
         right={
           <div className="row">
-            {live && page === 1 && (
+            {page === 1 && (
               <div className="seg">
                 <button className={wall ? "on" : ""} onClick={() => W(true)}>
                   图墙
@@ -637,7 +650,7 @@ export function Overview({
         {!rows.length ? (
           <Empty>未找到匹配账号，请调整筛选或新增账号</Empty>
         ) : wall ? (
-          <Wall rows={sorted} open={open} />
+          <Wall rows={sorted} open={open} share={share} />
         ) : (
           <div className="scroll">
             <table>

@@ -427,3 +427,126 @@ dialog:has(.watch) .head {
   pointer-events: none;
   white-space: nowrap;
 }
+.profileTile {
+  background: #fff;
+  border: 1px solid var(--l);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 0;
+  min-width: 0;
+  gap: 10px;
+  overflow: hidden;
+  text-align: center;
+}
+.profileTile .creator {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.profileTile .creator .avatar {
+  width: 76px;
+  height: 76px;
+  font-size: 24px;
+  margin-bottom: 4px;
+}
+.profileTile .creator strong {
+  font-size: 18px;
+  color: #14182a;
+}
+.profileTile .creator small {
+  font-size: 14px;
+}
+.profileTile .tileCounts,
+.profileTile .tileActions,
+.profileTile .tileCounts span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.tileCounts span {
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.tileCounts b {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.tileCounts span + span {
+  border-left: 1px solid var(--l);
+}
+.tileActions {
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.tileActions > a {
+  font-size: 14px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #f4f5f9;
+  color: #171c34;
+}
+.profileTile .bioSnippet {
+  font-size: 14px;
+  text-align: center;
+  line-height: 1.5;
+  max-width: 100%;
+}
+.wallLink a {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profileTile .strip {
+  margin: auto -14px 0;
+  gap: 2px;
+}
+.profileTile .strip button {
+  min-width: 0;
+  display: block;
+  padding: 0;
+}
+.profileTile .strip .cover {
+  border-radius: 0;
+  width: 100%;
+}
+.profileTile .archiveEntry {
+  justify-content: center;
+  font-size: 14px;
+  padding: 4px 0 12px;
+  min-height: 38px;
+  color: #5340bb;
+}
+.cloudHome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  color: var(--a, #6049de);
+  font-size: 14px;
+  font-weight: 600;
+}
+.collapsed .cloudHome span {
+  display: none;
+}
+@media (max-width: 720px) {
+  .wall:not(.compact) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compact .profileTile {
+    padding: 10px 8px 0;
+  }
+  .compact .tileCounts span {
+    font-size: 12px;
+  }
+  .compact .tileCounts b {
+    font-size: 13px;
+  }
+}

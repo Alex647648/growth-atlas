@@ -1,5 +1,14 @@
 # Growth Atlas 私有云端看板
 
+## 账号看板和完整研究台
+
+- 入口 `/` 展示已核验的 TikTok 快照。选择「完整研究台」进入 `/studio`，或从单账号选择「编辑研究档案」。两处均须使用所有者身份。受邀访客只有被授权的账号快照和可选报告。
+- 完整研究台复用本机版的十个模块。研究工作区允许人工建档和多平台编辑，账号看板仅展示已经采集的 TikTok 档案。修改研究分类、核查路径、笔记与证据后，所有者看板同步读取。访客无法读取这些手工修改。
+- 归档作品按作品编号去重。研究样本按观察窗口与分组记录，自动选样不替代人工的早期、近期和对照组。作品总量取自主页，数值可能大于可查看的归档数量。
+- 研究数据通过 `research/workspace` 初始化，后续版本放入 `research/versions/`。每次更新先保存私有版本，再以条件写入一次切换看板与研究台版本。提交过时的版本会被拒绝。采集账号的公开快照、分享授权与人工研究记录分开保存。删除研究记录不会撤销分享。
+- GitHub 私库的 `atlas.json.gz` 用于完整研究工作区，`private-board/board.json.gz` 及同目录下按摘要命名的文件用于快照、头像和作品封面。后者为独立时间点备份，不含访客邮箱、授权票据或密钥。私有 GitHub 仓库未配置到站点时，页面显示上次备份状态及待同步提示。可选秘密变量 `ATLAS_PRIVATE_REPO` 和 `ATLAS_GITHUB_TOKEN` 只应使用专用私库及仅此仓库的 Contents 读写凭据。配置后可在数据中心手动同步研究工作区，远端 SHA 变化时停止覆盖。媒体快照需独立备份。
+- 开发时从项目根目录运行 `npm run build`，然后执行 `node scripts/stage-site.mjs <独立站点源码目录>`。该命令只将无预置数据的 React 资源、共享校验代码和 Worker 放入已有 Sites 项目。禁止复制任何私有目录。
+
 ## 从链接到报告
 
 用所有者的 ChatGPT 账号登录私有站点，打开「账号库」，粘贴 TikTok 主页、vm / vt 短链或带用户名的作品链接，点击「采集并分析」。处理完成后直接打开对应账号的报告。已有账号也能在详情页选择「重新采集」。这些操作不依赖本机进程、Git 提交或重新部署。
@@ -22,6 +31,6 @@
 
 - 将仓库的 `collector/` 单独作为 Vercel 项目根目录，使用 Node 24。生成独立的高强度随机密钥。Vercel 生产环境的敏感变量 `COLLECTOR_DIGEST` 取该密钥文本的 SHA-256 小写十六进制摘要。禁止上传真实档案和密钥文件。
 - 在 Sites 项目中使用秘密变量 `ATLAS_OWNER` 配置所有者登录邮箱，`ATLAS_READER_KEY` 配置密钥原文，`ATLAS_READER_URL` 配置受控的 `https://<project>.vercel.app/api/read`。保持专属 R2 绑定 `BUCKET`。不得把 Worker 直接放到允许用户自行指定身份请求头的环境。
-- 将本目录同步至 Sites 独立源码仓库，保留该仓库的 `.openai/hosting.json`。在其根目录执行 `node scripts/build.mjs` 及 `node scripts/validate-artifact.mjs`。发布代码或变更环境变量时更新私有站点，日常采集直接写数据。
+- 用上述 stage-site 命令生成独立 Sites 部署目录，保留该仓库的 `.openai/hosting.json`。在其根目录执行 `node scripts/build.mjs` 及 `node scripts/validate-artifact.mjs`。发布代码或变更环境变量时更新私有站点，日常采集直接写数据。
 - 旧版导入工具仅供首次迁移。先用 `scripts/prepare-view.mjs` 准备隔离数据，再使用临时 `ATLAS_UPLOAD_DIGEST` 与 `scripts/upload-view.mjs` 导入空库。核对摘要后移除导入变量。不要将任何凭据写入仓库、日志、命令参数或前端。
 - 项目根目录执行 `npm test`，覆盖解析、分析、存储、授权、撤销、并发与版本行为。真实账号数据、访问凭据及站点清单不随公开演示发布。

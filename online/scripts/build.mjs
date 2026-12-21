@@ -1,12 +1,22 @@
 import fs from "node:fs";
 const read = (f) => fs.readFileSync("worker/" + f, "utf8");
-const code = ["metrics.js", "analysis.js", "collect.js", "index.js"]
+const code = [
+  "contract.js",
+  "metrics.js",
+  "analysis.js",
+  "collect.js",
+  "research.js",
+  "index.js",
+]
   .map((file) =>
     read(file)
       .replace(/^import\s+\{[^}]+\}\s+from\s+["'][^"']+["'];?/gm, "")
       .replace(/^export (?=(?:async )?function |const )/gm, ""),
   )
   .join("\n")
+  .replace('"__STUDIO_HTML__"', () => JSON.stringify(read("studio.html")))
+  .replace('"__STUDIO_JS__"', () => JSON.stringify(read("studio.js")))
+  .replace('"__STUDIO_CSS__"', () => JSON.stringify(read("studio.css")))
   .replace('"__PAGE__"', () => JSON.stringify(read("index.html")))
   .replace('"__SCRIPT__"', () => JSON.stringify(read("app.js")))
   .replace('"__STYLE__"', () => JSON.stringify(read("app.css")));

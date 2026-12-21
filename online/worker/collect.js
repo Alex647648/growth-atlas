@@ -84,15 +84,13 @@ function prepare(capture, prior, oldEntry) {
     avatar: avatar?.tiny || prior?.avatar || "",
     total: clips.length,
     mid: stat.mid,
-    thumbs: samples
-      .slice(0, 3)
-      .map((p, i) => ({
-        pic:
-          p.tiny ||
-          (prev?.samples[i]?.id === p.id ? prior.thumbs?.[i]?.pic : "") ||
-          "",
-        views: p.views,
-      })),
+    thumbs: samples.slice(0, 3).map((p, i) => ({
+      pic:
+        p.tiny ||
+        (prev?.samples[i]?.id === p.id ? prior.thumbs?.[i]?.pic : "") ||
+        "",
+      views: p.views,
+    })),
   };
   const priv = oldEntry?.privateReview || {
     notes: [],
@@ -120,7 +118,7 @@ function prepare(capture, prior, oldEntry) {
   };
   return { entry, card, added: clips.length - (oldEntry?.clips.length || 0) };
 }
-export async function runCollection(env, value, reader = readPublic) {
+export async function runCollection(env, value, reader = readPublic, record) {
   const link = linkForReader(value);
   const store = env.BUCKET;
   const capture = await reader(env, link, false);
@@ -177,12 +175,18 @@ export async function runCollection(env, value, reader = readPublic) {
     board.cards = prior
       ? board.cards.map((c) => (c.uid === p.uid ? card : c))
       : [card, ...board.cards];
+    const account =
+      record &&
+      (board.researchKey || (await store.head?.("research/workspace")))
+        ? await record(store, board, capture, entry)
+        : undefined;
     board.stamp = new Date().toISOString();
     const saved = await store.put("data/board", JSON.stringify(board), {
       onlyIf: { etagMatches: obj.etag },
     });
     if (saved)
       return {
+        account,
         handle: p.handle,
         added,
         total: card.total,

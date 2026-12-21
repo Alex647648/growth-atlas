@@ -16,6 +16,8 @@ export class Store {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.path = join(dir, "workspace.json");
     const conf = join(dir, "settings.json");
+    const site = fs.existsSync(conf) ? read(conf).site : "";
+    if (/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(site)) this.site = site;
     this.repo =
       repo ||
       (fs.existsSync(conf) ? new PrivateRepo(read(conf).repository) : null);

@@ -16,7 +16,12 @@ export function buildServer(store, port, collector = collect) {
     .readFileSync(join(root, "docs/index.html"), "utf8")
     .replace(
       "<head>",
-      '<head><meta name="atlas-service" content="' + secret + '">',
+      '<head><meta name="atlas-service" content="' +
+        secret +
+        '">' +
+        (store.site
+          ? '<meta name="atlas-site" content="' + store.site + '">'
+          : ""),
     );
   let task = null,
     scheduled;

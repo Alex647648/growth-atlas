@@ -127,7 +127,7 @@ test("profile controls, filters, share scope and cover selection", async ({
   await p.selectOption("#order", "followers");
   await expect(p.locator(".profileTop").first()).toContainText("@second");
   await p.selectOption("#kind", "美妆");
-  await expect(p.locator(".numbers")).toContainText("0关注13.7万粉丝—获赞");
+  await expect(p.locator(".numbers")).toContainText("0关注13.71万粉丝—获赞");
   await p.fill("#search", "nothing");
   await p.locator(".empty button").click();
   await p.fill("#search", "@demo.account");

@@ -262,3 +262,93 @@ test("concurrent collectors preserve both cards", async () => {
   ]);
   assert.equal((await call("board", {}, owner)).cards.length, 4);
 });
+
+test("research workspace excludes visitors, protects edits and shares writes across both owner UIs", async (t) => {
+  const { env, call, make, data } = setup();
+  const db = {
+    mode: "local",
+    version: 1,
+    accounts: [],
+    flows: [],
+    transfers: [],
+    tests: [],
+  };
+  env.ATLAS_READER_URL = "https://reader.vercel.app/api/read";
+  env.ATLAS_READER_KEY = "test";
+  env.BUCKET.head = async (k) => data.get(k);
+  await env.BUCKET.put(
+    "research/workspace",
+    JSON.stringify({ db, revision: "initial" }),
+  );
+  const { ticket } = await make();
+  for (const op of ["workspace", "save", "status", "sync"]) {
+    for (const h of [{}, guest])
+      assert.equal((await call("studio/" + op, { ticket }, h)).code, 403);
+    assert.equal((await call("studio/" + op, { ticket }, owner)).code, 403);
+  }
+  for (const path of [
+    "/studio",
+    "/studio.js",
+    "/studio.css",
+    "/media/user1/avatar/picture",
+  ]) {
+    const r = await worker.fetch(
+      new Request(host + path, { headers: guest }),
+      env,
+    );
+    assert.equal(r.status, 403);
+  }
+  assert.equal(
+    (
+      await call(
+        "studio/save",
+        { db: { ...db, mode: "demo" }, rev: "initial" },
+        owner,
+      )
+    ).code,
+    400,
+  );
+  t.mock.method(globalThis, "fetch", async () => {
+    const data = sample(1);
+    data.profile.verified = false;
+    for (const item of data.samples)
+      Object.assign(item, {
+        sku: "",
+        published: "",
+        photo: false,
+        ad: false,
+        region: "",
+      });
+    return Response.json(data);
+  });
+  const got = await call("collect", { link }, owner);
+  assert.equal(got.account, "tk-3");
+  const next = await call("studio/workspace", {}, owner);
+  assert.equal(next.db.accounts[0].profile.archive.length, 2);
+  assert.equal(next.db.accounts[0].posts.length, 2);
+  assert.equal(
+    (await call("studio/save", { db, rev: "initial" }, owner)).code,
+    409,
+  );
+  next.db.accounts[0].notes.hook = "owner-only";
+  const saved = await call(
+    "studio/save",
+    { db: next.db, rev: next.revision },
+    owner,
+  );
+  assert.equal(saved.code, 200);
+  assert.equal(saved.dirty, true);
+  const ownerEntry = await call("account", { uid: "3" }, owner);
+  assert.match(JSON.stringify(ownerEntry.privateReview), /owner-only/);
+  const grant = await call(
+    "grant",
+    { uid: "3", days: 1, email: "guest@example.org", live: true, report: true },
+    owner,
+  );
+  const redacted = await call(
+    "account",
+    { uid: "3", ticket: grant.ticket },
+    guest,
+  );
+  assert.doesNotMatch(JSON.stringify(redacted), /owner-only|privateReview/);
+});

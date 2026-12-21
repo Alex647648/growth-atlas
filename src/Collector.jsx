@@ -19,7 +19,7 @@ import {
   pct,
   External,
 } from "./ui";
-import { live, localURL, request } from "./service";
+import { hosted, live, localURL, request } from "./service";
 import { trial } from "./Business";
 import { analysis } from "./automatic";
 import { download } from "./data";
@@ -94,7 +94,9 @@ export function Collector({ c }) {
       <div className="smallNote">
         {err ||
           job?.message ||
-          "自动核验公开身份、作品与商品线索，归档后更新看板。由本机请求公开来源。"}
+          (hosted
+            ? "云端采集公开主页、作品和商品线索，自动更新研究台及账号看板。"
+            : "自动核验公开身份、作品与商品线索，归档后更新看板。由本机请求公开来源。")}
       </div>
       {latest.length > 0 && (
         <div className="row lastScans">
@@ -129,6 +131,27 @@ export function SyncPanel({ c }) {
       B(false);
     }
   }
+  if (hosted)
+    return (
+      <Panel title="云端与 GitHub 私有备份">
+        <p>{s.message}</p>
+        <small>
+          {s.syncedAt
+            ? "最近一次工作区备份 " + new Date(s.syncedAt).toLocaleString()
+            : "尚未确认备份"}
+        </small>
+        <p>采集与编辑自动写入私有站点。GitHub 备份不含访客邮箱和分享凭据。</p>
+        {s.connected ? (
+          <Btn disabled={busy} onClick={() => run(false)} icon={RefreshCw}>
+            同步工作区到 GitHub
+          </Btn>
+        ) : (
+          <p className="hint">
+            站点未绑定长期写入凭据。可导出 JSON 备份，或由所有者发起私库同步。
+          </p>
+        )}
+      </Panel>
+    );
   return (
     <Panel title="GitHub 私有云">
       <p>{s.message}</p>

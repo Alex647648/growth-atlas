@@ -1,3 +1,9 @@
+import {
+  workspace,
+  recordCapture,
+  attachResearch,
+  researchRequest,
+} from "./research.js";
 import { readPublic, runCollection } from "./collect.js";
 const html = "__PAGE__";
 const headers = {
@@ -143,7 +149,59 @@ async function ingest(request, env, key) {
 async function handler(request, env, ctx) {
   const url = new URL(request.url),
     p = url.pathname;
+  const id = request.headers.get("oai-authenticated-user-id");
+  const email = request.headers
+    .get("oai-authenticated-user-email")
+    ?.trim()
+    .toLowerCase();
+  const owner = !!(
+    id &&
+    email &&
+    env.ATLAS_OWNER &&
+    email === env.ATLAS_OWNER.toLowerCase()
+  );
+  const store = env.BUCKET;
   if (request.method === "GET") {
+    if (p.startsWith("/studio") || p.startsWith("/media/")) {
+      if (!owner) return deny();
+      if (p.startsWith("/media/")) {
+        const match = p.match(
+          /^\/media\/([\w.]{1,64})\/(avatar|\d{10,25})\/picture$/,
+        );
+        if (!match) return deny(404);
+        const board = await read(store, "data/board");
+        const card = board?.cards.find((x) => x.handle === match[1]);
+        if (!card) return deny(404);
+        const item = await read(store, "data/" + card.key);
+        if (item?.uid !== card.uid) return deny(404);
+        const src =
+          match[2] === "avatar"
+            ? item.avatar
+            : item.clips.find((x) => x.id === match[2])?.pic;
+        if (!src?.startsWith("data:image/jpeg;base64,")) return deny(404);
+        return new Response(
+          Uint8Array.from(atob(src.split(",")[1]), (c) => c.charCodeAt(0)),
+          { headers: { ...headers, "content-type": "image/jpeg" } },
+        );
+      }
+      const asset = {
+        "/studio": ["__STUDIO_HTML__", "text/html"],
+        "/studio.js": ["__STUDIO_JS__", "text/javascript"],
+        "/studio.css": ["__STUDIO_CSS__", "text/css"],
+      }[p];
+      if (!asset) return deny(404);
+      return new Response(asset[0], {
+        headers: {
+          ...headers,
+          "content-type": asset[1] + "; charset=utf-8",
+          "content-security-policy": headers["content-security-policy"].replace(
+            "style-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+          ),
+        },
+      });
+    }
+
     const file = {
       "/": [html, "text/html"],
       "/app.js": ["__SCRIPT__", "text/javascript"],
@@ -164,22 +222,13 @@ async function handler(request, env, ctx) {
   )
     return deny();
   const ip = request.headers.get("cf-connecting-ip") || "shared";
-  if (!allowed(ip, 150)) return deny(429);
+  if (!allowed(ip, 150))
+    return reply({ error: "访问频率过高，请稍后重试。" }, 429);
+  if (p.startsWith("/api/studio/") && !owner) return deny();
   const text = await request.text();
-  if (text.length > 4096) return deny(413);
+  if (text.length > (p === "/api/studio/save" ? 13000000 : 4096))
+    return deny(413);
   const input = JSON.parse(text);
-  const id = request.headers.get("oai-authenticated-user-id");
-  const email = request.headers
-    .get("oai-authenticated-user-email")
-    ?.trim()
-    .toLowerCase();
-  const owner = !!(
-    id &&
-    email &&
-    env.ATLAS_OWNER &&
-    email === env.ATLAS_OWNER.toLowerCase()
-  );
-  const store = env.BUCKET;
   let grant = null;
   if (input.ticket !== undefined) {
     if (!id || !email || !valid(input.ticket)) return deny();
@@ -192,8 +241,34 @@ async function handler(request, env, ctx) {
     )
       return deny();
   } else if (!owner) return deny();
+  if (p.startsWith("/api/studio/")) {
+    if (!owner || grant) return deny();
+    try {
+      return reply(
+        await researchRequest(env, p.slice("/api/studio/".length), input),
+      );
+    } catch (e) {
+      return reply(
+        { error: e.status ? e.message : "工作区暂时不可用，请稍后重试。" },
+        e.status || 503,
+      );
+    }
+  }
   if (p === "/api/revoke" || p === "/api/grants") {
     if (grant || !owner) return deny();
+    if (p.startsWith("/api/studio/")) {
+      if (!owner || grant) return deny();
+      try {
+        return reply(
+          await researchRequest(env, p.slice("/api/studio/".length), input),
+        );
+      } catch (e) {
+        return reply(
+          { error: e.status ? e.message : "工作区暂时不可用，请稍后重试。" },
+          e.status || 503,
+        );
+      }
+    }
     if (p === "/api/revoke") {
       if (!valid(input.key)) return deny(400);
       await store.delete("grants/" + input.key);
@@ -221,7 +296,7 @@ async function handler(request, env, ctx) {
     if (!owner || grant) return deny();
     if (!allowed(ip + "-collect", 6))
       return reply({ error: "采集过于频繁，请稍后重试。" }, 429);
-    const task = runCollection(env, input.link)
+    const task = runCollection(env, input.link, undefined, recordCapture)
       .then((result) => reply(result))
       .catch((e) =>
         e.status
@@ -243,6 +318,16 @@ async function handler(request, env, ctx) {
   if (!manifest) return reply({ error: "正在等待首批云端档案" }, 503);
   const board = await manifest.json();
   let cards = board.cards;
+  if (!grant && p === "/api/board" && board.researchKey) {
+    const state = await workspace(store, board);
+    const labels = new Map(
+      state.db.accounts.filter((a) => a.profile).map((a) => [a.profile.uid, a]),
+    );
+    cards = cards.map((c) => {
+      const a = labels.get(c.uid);
+      return a ? { ...c, niche: a.niche, area: a.area } : c;
+    });
+  }
   if (grant) {
     const current = cards.find((x) => x.uid === grant.uid);
     if (!current) return deny();
@@ -359,7 +444,11 @@ async function handler(request, env, ctx) {
   const entry = await read(store, "data/" + card.key);
   if (!entry || entry.uid !== card.uid) return deny(404);
   if (p === "/api/account") {
-    if (!grant) return reply(entry);
+    if (!grant) {
+      if (board.researchKey)
+        return reply(attachResearch(entry, await workspace(store, board)));
+      return reply(entry);
+    }
     return reply({
       uid: entry.uid,
       itemsStamp: entry.itemsStamp,

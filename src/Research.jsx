@@ -1,5 +1,5 @@
 import { Gallery, ProfileHeader, PostPreview } from "./Profile";
-import { live } from "./service";
+import { live, privateSite } from "./service";
 import { ScanReport } from "./Collector";
 import { Insights } from "./Insights";
 import { brief } from "./data";
@@ -356,9 +356,44 @@ export function Posts({ a, c }) {
   );
 }
 export function Research({ a, c }) {
+  const p = a.profile;
+  const visible = p?.archive?.filter(
+    (x) => !p.items.length || p.items.some((i) => i.id === x.id),
+  );
+  if (!a.scans.length && visible?.length) {
+    const adapted = {
+      ...a,
+      scans: [
+        {
+          ...p,
+          stamp: p.itemsStamp || p.stamp,
+          url: a.url,
+          samples: visible,
+          origin: p.items.length ? "公开主页选样" : "历史归档原帖",
+          warnings: [],
+        },
+      ],
+    };
+    return <AccountResearch a={a} c={c} reportAccount={adapted} />;
+  }
+  return <AccountResearch a={a} c={c} reportAccount={a} />;
+}
+function AccountResearch({ a, c, reportAccount }) {
   const visual = live && a.platform.toLowerCase() === "tiktok";
   const [tab, T] = useState(
-      visual && a.profile ? 6 : a.scans?.length ? 5 : visual ? 6 : 0,
+      c.view === "report"
+        ? reportAccount.scans.length
+          ? 5
+          : 0
+        : c.view === "archive" && visual
+          ? 6
+          : visual && a.profile
+            ? 6
+            : a.scans?.length
+              ? 5
+              : visual
+                ? 6
+                : 0,
     ),
     s = stats(a);
   const tabs = [
@@ -367,7 +402,7 @@ export function Research({ a, c }) {
     "原帖样本",
     "证据与反例",
     "追踪快照",
-    ...(a.scans?.length ? ["自动研究"] : []),
+    ...(reportAccount.scans?.length ? ["自动研究"] : []),
   ];
   const gs = gaps(a);
   const actions = (
@@ -379,7 +414,7 @@ export function Research({ a, c }) {
         报告
       </Btn>
       <Btn className="primary" icon={Share2} onClick={() => c.share(a)}>
-        分享摘要
+        {privateSite ? "限时分享" : "分享摘要"}
       </Btn>
     </div>
   );
@@ -418,9 +453,15 @@ export function Research({ a, c }) {
         ))}
       </div>
       {tab === 6 && visual && (
-        <Gallery a={a} analyze={() => T(a.scans.length ? 5 : 0)} />
+        <Gallery
+          a={a}
+          archive={c.view === "archive"}
+          analyze={() => T(reportAccount.scans.length ? 5 : 0)}
+        />
       )}
-      {tab === 5 && a.scans?.length > 0 && <ScanReport a={a} c={c} />}
+      {tab === 5 && reportAccount.scans?.length > 0 && (
+        <ScanReport a={reportAccount} c={c} />
+      )}
       {tab === 0 && (
         <>
           <div className="kpis">

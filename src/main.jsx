@@ -1,4 +1,4 @@
-import { live, request } from "./service";
+import { hosted, privateSite, live, request } from "./service";
 import { Collector, SyncPanel } from "./Collector";
 import { analysis } from "./automatic";
 import React, { useState, useRef, useEffect } from "react";
@@ -101,9 +101,11 @@ const intros = [
   "从播放到结算，以同一活动和币种核算真实回报。",
   "把原账号的有效动作转化为目标行业的可测方案。",
   "按阶段跟进假设、单一变量和复盘结果。",
-  live
-    ? "修改写入本机，并同步到独立 GitHub 私有仓库。"
-    : "浏览器工作区。定期导出完整备份。",
+  hosted
+    ? "私有站点保存研究数据，访客无法读取工作区。"
+    : live
+      ? "修改写入本机，并同步到独立 GitHub 私有仓库。"
+      : "浏览器工作区。定期导出完整备份。",
   "从一条线索形成可反复核验的研究档案。",
 ];
 const seed = JSON.parse(document.querySelector("#initial").textContent);
@@ -512,7 +514,7 @@ function Data({ a, c }) {
 const guide = [
   [
     "登记研究问题",
-    "先选市场和目标产品。记录平台账号、采集日期、时区、主页和原始短链。本机研究总览支持粘贴短链自动采集。",
+    "先选市场和目标产品。记录平台账号、采集日期、时区、主页和原始短链。研究总览支持粘贴短链自动采集。",
     1,
   ],
   [
@@ -564,7 +566,7 @@ function Connected() {
   ) : (
     <main className="shared">
       <Logo />
-      <p>{failure || "正在读取本机研究档案…"}</p>
+      <p>{failure || "正在读取私有研究档案…"}</p>
       {failure && <Btn onClick={() => location.reload()}>重试</Btn>}
     </main>
   );
@@ -588,7 +590,13 @@ function App({ boot }) {
   const [id, select] = useState(target?.id || db.accounts[0]?.id),
     a = db.accounts.find((x) => x.id === id) || db.accounts[0];
   const [page, P] = useState(
-      target ? 10 : live && location.hash === "#library" ? 1 : 0,
+      target
+        ? 10
+        : live && location.hash === "#library"
+          ? 1
+          : hosted && /^#page=[0-9]$/.test(location.hash)
+            ? Number(location.hash.slice(-1))
+            : 0,
     ),
     [type, T] = useState(""),
     [modal, M] = useState(null),
@@ -612,7 +620,9 @@ function App({ boot }) {
         ? "#account=" + encodeURIComponent(a.handle)
         : page === 1
           ? "#library"
-          : "";
+          : hosted && page > 0
+            ? "#page=" + page
+            : "";
     if (location.hash !== hash && !location.hash.startsWith("#share="))
       history.replaceState(null, "", location.pathname + hash);
   }, [page, a?.handle]);
@@ -650,7 +660,7 @@ function App({ boot }) {
         notify(task.message);
       }
     } catch (e) {
-      S((s) => ({ ...s, message: "未连接本机服务，请检查并刷新" }));
+      S((s) => ({ ...s, message: "未连接工作区服务，请检查并刷新" }));
     } finally {
       polling.current = false;
     }
@@ -658,7 +668,10 @@ function App({ boot }) {
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(
-      poll,
+      () => {
+        if (!document.hidden && !(hosted && status?.task?.state === "busy"))
+          poll();
+      },
       status?.task?.state === "busy" ? 950 : 4500,
     );
     const before = (e) => {
@@ -675,7 +688,36 @@ function App({ boot }) {
   }, [status?.task?.state]);
   async function collect(link) {
     await queue.current;
-    if (halt.current) throw Error("请先解决本机保存错误");
+    if (halt.current) throw Error("请先解决工作区保存错误");
+    if (hosted) {
+      S((s) => ({
+        ...s,
+        task: { state: "busy", message: "云端正在核验账号、采集作品并归档…" },
+      }));
+      try {
+        const result = await request("collect", { link });
+        const task = {
+          id: crypto.randomUUID(),
+          state: "done",
+          account: result.account,
+          message:
+            "已分析 " +
+            result.count +
+            " 条，新增 " +
+            result.added +
+            " 条，累计归档 " +
+            result.total +
+            " 条。",
+        };
+        active.current = task.id;
+        await reloadData(task);
+        if (!result.account) location.assign("/#account=" + result.handle);
+      } catch (e) {
+        S((s) => ({ ...s, task: { state: "error", message: e.message } }));
+        throw e;
+      }
+      return;
+    }
     const task = await request("collect", { link, rev: revision.current });
     active.current = task.id;
     S((s) => ({ ...s, task }));
@@ -736,7 +778,7 @@ function App({ boot }) {
             });
             revision.current = r.revision;
             S(r);
-            notify("已写入本机");
+            notify(hosted ? "已保存到私有站点" : "已写入本机");
           } catch (e) {
             failSave(e);
           } finally {
@@ -789,9 +831,9 @@ function App({ boot }) {
       content: <Edit {...{ value, fields, save, remove, after, info }} />,
     });
   }
-  function open(id) {
+  function open(id, view) {
     select(id);
-    go(10);
+    go(10, typeof view === "string" ? view : "");
   }
   function editAccount(v) {
     edit(
@@ -814,7 +856,9 @@ function App({ boot }) {
         ? () => {
             if (
               confirm(
-                "将同时删除本账号的所有样本、路径、实验和经营记录，确认删除？",
+                hosted && v.profile
+                  ? "将删除研究台中的样本、笔记、路径、实验和经营记录。云端采集快照和分享链接独立保留，撤销授权请前往分享管理。确定删除研究记录？"
+                  : "将同时删除本账号的所有样本、路径、实验和经营记录，确认删除？",
               )
             ) {
               let next = {
@@ -828,7 +872,7 @@ function App({ boot }) {
           }
         : null,
       null,
-      "按平台和账号标识去重。此处手动建档，自动采集请使用本机研究总览。",
+      "按平台和账号标识去重。此处手动建档，自动采集请使用研究总览。",
     );
   }
   async function copy(link) {
@@ -840,6 +884,21 @@ function App({ boot }) {
     }
   }
   function share(a) {
+    if (privateSite) {
+      if (a && !a.profile) {
+        notify("请先采集并核验该账号，再创建限时分享。");
+        return;
+      }
+      window.open(
+        privateSite +
+          (a
+            ? "/#invite=" + encodeURIComponent(a.profile.handle)
+            : "/#permissions"),
+        "_blank",
+        "noopener,noreferrer",
+      );
+      return;
+    }
     M({ title: "分享研究", content: <Share a={a} c={c} /> });
   }
   const c = {
@@ -849,6 +908,7 @@ function App({ boot }) {
     open,
     blocked: !!problem,
     db,
+    view: type,
     change,
     go,
     edit,
@@ -919,13 +979,24 @@ function App({ boot }) {
           ))}
         </nav>
         <div className="asideBottom">
+          {privateSite && (
+            <a
+              className="cloudHome"
+              href={privateSite + "/#library"}
+              target={hosted ? "_self" : "_blank"}
+              rel="noreferrer"
+            >
+              <UsersRound size={17} />
+              <span>云端账号看板</span>
+            </a>
+          )}
           <button onClick={() => go(8)}>
             <HardDrive size={18} />
             <span>
               {live ? "私有工作区" : "本地工作区"}
               <small>
                 {db.mode === "demo" ? "含模拟示例" : "研究数据"} ·{" "}
-                {live ? "本机 + GitHub" : "浏览器存储"}
+                {hosted ? "云端工作区" : live ? "本机 + GitHub" : "浏览器存储"}
               </small>
             </span>
           </button>
@@ -997,6 +1068,7 @@ function App({ boot }) {
                 open,
                 go,
                 page,
+                share,
                 initialType: type,
                 n,
                 setN,

@@ -1549,3 +1549,39 @@ details .notes {
     inset-inline-start: 10px;
   }
 }
+.studioLink {
+  background: var(--accent);
+  color: white;
+  font-size: 14px;
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-weight: 600;
+}
+.studioLink:hover {
+  text-decoration: none;
+  background: #4631bf;
+}
+@media (max-width: 720px) {
+  .heroActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .heroActions > * {
+    max-width: 100%;
+    width: 100%;
+  }
+  .heroActions a {
+    max-width: none;
+  }
+  .heroActions a:only-child {
+    grid-column: 1/-1;
+  }
+  .bar nav {
+    justify-content: space-between;
+  }
+  .bar nav button,
+  .bar nav a {
+    font-size: 14px;
+    padding: 8px;
+  }
+}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   BadgeCheck,
+  Share2,
   ChevronLeft,
   ChevronRight,
   Images,
@@ -23,14 +24,14 @@ import {
   fmt,
   Next,
 } from "./ui";
-import { mediaPath, readMedia } from "./service";
+import { hosted, live, mediaPath, readMedia } from "./service";
 import "./profile.css";
 
 const handle = (a) => a.handle.replace(/^@/, "");
 const origin = (a) =>
   "https://www.tiktok.com/@" + encodeURIComponent(handle(a));
 const stamp = (t) => t?.slice(0, 16).replace("T", " ") + " UTC";
-function clips(a) {
+export function clips(a) {
   const records = new Map();
   for (const x of a.posts) {
     const id = x.url.match(/\/(?:photo|video)\/(\d{10,25})(?:[/?#]|$)/)?.[1];
@@ -114,41 +115,137 @@ function Thumb({ a, item, mini }) {
     </span>
   );
 }
-export function Wall({ rows, open, compact = false }) {
+export function Wall({ rows, open, share, compact = false }) {
+  const [preview, setPreview] = useState(null);
+  const current = preview?.items[preview.index];
+  function move(n) {
+    setPreview((old) =>
+      old?.items[old.index + n] ? { ...old, index: old.index + n } : old,
+    );
+  }
+  useEffect(() => {
+    if (!current) return;
+    function key(e) {
+      if (e.target.tagName !== "VIDEO" && e.target.tagName !== "IFRAME") {
+        if (e.key === "ArrowLeft") move(-1);
+        if (e.key === "ArrowRight") move(1);
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [current]);
   return (
     <div className={"wall" + (compact ? " compact" : "")}>
       {rows.map(({ a }) => {
-        const p = a.profile,
-          items = clips(a).slice(0, 3);
+        const p = a.profile || a.scans[0] || {},
+          items = clips(a),
+          social = a.platform.toLowerCase() === "tiktok";
         return (
-          <button className="creator" key={a.id} onClick={() => open(a.id)}>
-            <span className="identity">
+          <article key={a.id} className="profileTile">
+            <div className="spread">
+              <Tag>{a.niche}</Tag>
+              {share && (
+                <button
+                  aria-label={"分享 " + a.name}
+                  title="分享"
+                  onClick={() => share(a)}
+                >
+                  <Share2 size={17} />
+                </button>
+              )}
+            </div>
+            <button className="creator" onClick={() => open(a.id)}>
               <Avatar a={a} />
-              <span>
-                <Name a={a} />
-                <small>@{handle(a)}</small>
-              </span>
-            </span>
-            <span className="creatorMeta">
-              {short(p?.followers ?? a.followers)} 粉丝 · {a.niche}
-            </span>
+              <Name a={a} />
+              <small>@{handle(a)}</small>
+            </button>
+            <div className="tileCounts">
+              {[
+                ["关注", p.following],
+                ["粉丝", p.followers ?? a.followers],
+                ["获赞", p.likes],
+              ].map(([label, v]) => (
+                <span title={fmt(v)} key={label}>
+                  <b>{short(v)}</b>
+                  <small>{label}</small>
+                </span>
+              ))}
+            </div>
             {!compact && (
-              <span className="bioSnippet">
-                {p?.bio || a.scans[0]?.bio || "未获取公开简介"}
-              </span>
+              <>
+                <div className="tileActions">
+                  <Btn className="primary" onClick={() => open(a.id, "report")}>
+                    分析报告
+                  </Btn>
+                  {a.url && (
+                    <External url={a.url}>
+                      {social ? "TikTok 主页" : "账号主页"}
+                    </External>
+                  )}
+                </div>
+                <button
+                  className="bioSnippet"
+                  title="查看账号详情"
+                  onClick={() => open(a.id)}
+                >
+                  {p.bio || a.notes.offer || "未获取公开简介"}
+                </button>
+                {p.link && (
+                  <div className="wallLink">
+                    <External url={p.link}>{p.link}</External>
+                  </div>
+                )}
+              </>
             )}
-            {items.length ? (
-              <span className="strip">
-                {items.map((x) => (
-                  <Thumb key={x.id} a={a} item={x} mini />
+            {items.length && live && social ? (
+              <div className="strip">
+                {items.slice(0, 3).map((item, index) => (
+                  <button
+                    key={item.id}
+                    aria-label={"预览作品 " + (index + 1)}
+                    onClick={() => setPreview({ a, items, index })}
+                  >
+                    <Thumb a={a} item={item} mini />
+                  </button>
                 ))}
-              </span>
+              </div>
             ) : (
-              <span className="noStrip">暂无公开作品 · 打开档案</span>
+              !compact && <small>{a.posts.length} 条研究样本</small>
             )}
-          </button>
+            {!compact && (
+              <button
+                className="archiveEntry"
+                onClick={() => open(a.id, "archive")}
+              >
+                {live && social
+                  ? "查看归档 · " + items.length + " 条"
+                  : "查看研究档案"}
+              </button>
+            )}
+          </article>
         );
       })}
+      {current && (
+        <Modal
+          title={
+            "作品预览 · " + (preview.index + 1) + " / " + preview.items.length
+          }
+          close={() => setPreview(null)}
+        >
+          <div className="row">
+            <Btn disabled={!preview.index} onClick={() => move(-1)}>
+              上一条
+            </Btn>
+            <Btn
+              disabled={preview.index === preview.items.length - 1}
+              onClick={() => move(1)}
+            >
+              下一条
+            </Btn>
+          </div>
+          <Player key={current.id} a={preview.a} item={current} />
+        </Modal>
+      )}
     </div>
   );
 }
@@ -188,10 +285,10 @@ export function ProfileHeader({ a, c, children }) {
               ["关注", p.following],
               ["粉丝", p.followers ?? a.followers],
               ["获赞", p.likes],
-              ["作品", p.published],
+              ["已发布", p.published],
             ].map(([key, v]) => (
               <span key={key}>
-                <b title={fmt(v)}>{short(v)}</b>
+                <b title={fmt(v)}>{fmt(v)}</b>
                 {key}
               </span>
             ))}
@@ -237,15 +334,19 @@ function Player({ a, item }) {
     [unavailable, U] = useState(false);
   useEffect(() => {
     let keep = true;
-    readMedia(a.handle, item.id)
+    readMedia(a.handle, item.id, a.profile?.uid)
       .then((x) => {
         if (keep) {
-          set(x);
+          set({ ...item, ...x });
+          if (hosted && !x.src && !x.frames) M("failed");
           if (x.frames) M((v) => (v === "failed" ? "local" : v));
         }
       })
       .catch(() => {
-        if (keep) set(false);
+        if (keep) {
+          set(false);
+          if (hosted) M("failed");
+        }
       });
     return () => {
       keep = false;
@@ -254,7 +355,12 @@ function Player({ a, item }) {
   const x = extra || item,
     photo = x.photo,
     frames = Math.min(40, x.frames || 0),
-    path = (kind) => mediaPath(a.handle, item.id, kind);
+    path = (kind) =>
+      hosted && kind === "movie"
+        ? extra?.src || undefined
+        : hosted && kind.startsWith("frame-")
+          ? extra?.photos?.[frame]
+          : mediaPath(a.handle, item.id, kind);
   const title = x.caption || item.caption,
     official = mode === "official" || mode === "failed";
   return (
@@ -385,7 +491,9 @@ function Player({ a, item }) {
           {extra === null
             ? "正在核验原帖详情…"
             : extra
-              ? "原帖公开数据 · TikWM · 可能与快照不同"
+              ? hosted
+                ? "归档时的作品数据，横线表示未获取"
+                : "原帖公开数据 · TikWM · 可能与快照不同"
               : item.observed
                 ? "原帖快照 · " + stamp(item.observed)
                 : "仅显示归档资料，暂未获取原帖详情"}
@@ -416,10 +524,12 @@ export function PostPreview({ a, p }) {
     </>
   );
 }
-export function Gallery({ a, analyze }) {
+export function Gallery({ a, analyze, archive }) {
   const all = clips(a),
     featured = all.filter((x) => x.featured);
-  const [scope, S] = useState(featured.length ? "主页选样" : "全部作品"),
+  const [scope, S] = useState(
+      !archive && featured.length ? "主页选样" : "全部作品",
+    ),
     [order, O] = useState("默认顺序"),
     [index, I] = useState(null);
   const groups = ["早期", "近期", "置顶"].filter((g) =>
@@ -428,11 +538,17 @@ export function Gallery({ a, analyze }) {
   const rows =
     scope === "主页选样"
       ? featured
-      : scope === "商品线索"
-        ? all.filter((x) => x.sku)
-        : groups.includes(scope)
-          ? all.filter((x) => x.group === scope)
-          : all;
+      : scope === "历史归档"
+        ? all.filter((x) => !x.featured)
+        : scope === "商品线索"
+          ? all.filter((x) => x.sku)
+          : groups.includes(scope)
+            ? all.filter((x) => x.group === scope)
+            : all;
+  const metric = { 点赞优先: "likes", 分享优先: "shares", 收藏优先: "saves" }[
+    order
+  ];
+  if (metric) rows.sort((x, y) => (y[metric] ?? -1) - (x[metric] ?? -1));
   if (order === "播放优先")
     rows.sort((x, y) => (y.views ?? -1) - (x.views ?? -1));
   if (order === "发布时间优先")
@@ -458,6 +574,7 @@ export function Gallery({ a, analyze }) {
             options={[
               ...(featured.length ? ["主页选样"] : []),
               "全部作品",
+              "历史归档",
               ...groups,
               "商品线索",
             ]}
@@ -469,6 +586,9 @@ export function Gallery({ a, analyze }) {
             options={[
               "默认顺序",
               "播放优先",
+              "点赞优先",
+              "分享优先",
+              "收藏优先",
               ...(all.some((x) => x.published) ? ["发布时间优先"] : []),
             ]}
             onChange={O}
