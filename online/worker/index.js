@@ -1,3 +1,4 @@
+import { readPublic, runCollection } from "./collect.js";
 const html = "__PAGE__";
 const headers = {
   "cache-control": "private, no-store, max-age=0",
@@ -28,13 +29,13 @@ const hash = async (text) =>
 const valid = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
 const uid = (x) => typeof x === "string" && /^\d{1,25}$/.test(x);
 const read = async (bucket, key) => (await bucket.get(key))?.json();
-const rate = new Map();
+const counters = new Map();
 function allowed(ip, n) {
   const slot = Math.floor(Date.now() / 60000);
-  if (rate.size > 2000) rate.clear();
-  const prev = rate.get(ip);
+  if (counters.size > 2000) counters.clear();
+  const prev = counters.get(ip);
   if (prev?.slot === slot) return ++prev.calls <= n;
-  rate.set(ip, { slot, calls: 1 });
+  counters.set(ip, { slot, calls: 1 });
   return true;
 }
 function cdn(v) {
@@ -51,18 +52,27 @@ function cdn(v) {
     return "";
   }
 }
-async function play(card, clip) {
+async function play(env, card, clip) {
+  const target = "https://www.tiktok.com/@" + card.handle + "/video/" + clip.id;
   try {
-    const target =
-      "https://www.tiktok.com/@" + card.handle + "/video/" + clip.id;
+    const media = await readPublic(env, target, true);
+    if (media.id !== clip.id || media.uid !== card.uid) return {};
+    const photos = (media.photos || []).slice(0, 40).map(cdn).filter(Boolean);
+    const src = cdn(media.src);
+    if (src || photos.length) return { src, photos, music: media.music };
+  } catch {}
+
+  try {
     const r = await fetch(
       "https://www.tikwm.com/api/?url=" + encodeURIComponent(target),
-      { redirect: "error", signal: AbortSignal.timeout(8000) },
+      { redirect: "manual", signal: AbortSignal.timeout(8000) },
     );
     const d = (await r.json()).data;
     if (
       !r.ok ||
       !d ||
+      d.privateItem ||
+      d.private_item ||
       d.id !== clip.id ||
       String(d.author?.id) !== card.uid ||
       d.author.unique_id?.toLowerCase() !== card.handle
@@ -105,6 +115,8 @@ async function ingest(request, env, key) {
   if (raw.length > 6000000) return deny(413);
   const obj = JSON.parse(raw);
   if (key === "board") {
+    if (await env.BUCKET.head("data/board"))
+      return reply({ error: "已有在线索引，禁止整库覆盖。" }, 409);
     if (
       !obj.cards?.length ||
       !obj.cards.every(
@@ -118,10 +130,17 @@ async function ingest(request, env, key) {
     (await hash(raw)) !== key
   )
     return deny(400);
-  await env.BUCKET.put("data/" + key, raw);
+  if (key === "board") {
+    if (
+      !(await env.BUCKET.put("data/board", raw, {
+        onlyIf: { etagDoesNotMatch: "*" },
+      }))
+    )
+      return deny(409);
+  } else await env.BUCKET.put("data/" + key, raw);
   return reply({ saved: true });
 }
-async function handler(request, env) {
+async function handler(request, env, ctx) {
   const url = new URL(request.url),
     p = url.pathname;
   if (request.method === "GET") {
@@ -198,22 +217,95 @@ async function handler(request, env) {
     } while (cursor);
     return reply({ list });
   }
-  const board = await read(store, "data/board");
-  if (!board) return reply({ error: "正在等待首批云端档案" }, 503);
-  const cards = grant
-    ? board.cards.filter((x) => x.uid === grant.uid && x.key === grant.version)
-    : board.cards;
-  if (!cards.length) return deny();
-  if (grant && grant.cardHash !== (await hash(JSON.stringify(cards[0]))))
-    return deny();
-  if (p === "/api/check") return reply({ ok: true });
+  if (p === "/api/collect") {
+    if (!owner || grant) return deny();
+    if (!allowed(ip + "-collect", 6))
+      return reply({ error: "采集过于频繁，请稍后重试。" }, 429);
+    const task = runCollection(env, input.link)
+      .then((result) => reply(result))
+      .catch((e) =>
+        e.status
+          ? reply({ error: e.message }, e.status)
+          : reply(
+              { error: "暂时无法完成采集。请检查账号库的更新时间后重试。" },
+              503,
+            ),
+      );
+    ctx?.waitUntil?.(task.then(() => undefined));
+    return task;
+  }
+  if (p === "/api/check" && !grant && store.head) {
+    const current = await store.head("data/board");
+    if (!current) return deny();
+    return reply({ ok: true, revision: current.etag });
+  }
+  const manifest = await store.get("data/board");
+  if (!manifest) return reply({ error: "正在等待首批云端档案" }, 503);
+  const board = await manifest.json();
+  let cards = board.cards;
+  if (grant) {
+    const current = cards.find((x) => x.uid === grant.uid);
+    if (!current) return deny();
+    const selected = grant.snapshot || current;
+    if (
+      selected.uid !== grant.uid ||
+      (!grant.live &&
+        (selected.key !== grant.version ||
+          grant.cardHash !== (await hash(JSON.stringify(selected)))))
+    )
+      return deny();
+    cards = [selected];
+  }
+  const revision = grant ? await hash(cards[0].key) : manifest.etag;
+  if (p === "/api/check") return reply({ ok: true, revision });
   if (p === "/api/board")
     return reply({
       owner: !grant && owner,
       expires: grant?.expires,
-      stamp: board.stamp,
-
-      cards: cards.map(({ key, ...rest }) => rest),
+      live: grant?.live === true,
+      revision,
+      stamp: grant ? cards[0].stamp : board.stamp,
+      cards: cards.map(({ key, ...rest }) => {
+        if (!grant) return rest;
+        const {
+          uid,
+          handle,
+          name,
+          bio,
+          stamp,
+          avatar,
+          thumbs,
+          total,
+          mid,
+          niche,
+          area,
+          link,
+          published,
+          verified,
+          likes,
+          followers,
+          following,
+        } = rest;
+        return {
+          uid,
+          handle,
+          name,
+          bio,
+          stamp,
+          avatar,
+          thumbs: thumbs?.map(({ pic, views }) => ({ pic, views })),
+          total,
+          mid,
+          niche,
+          area,
+          link,
+          published,
+          verified,
+          likes,
+          followers,
+          following,
+        };
+      }),
     });
   const card = cards.find((x) => x.uid === input.uid);
   if (!card) return deny();
@@ -225,6 +317,15 @@ async function handler(request, env) {
       typeof input.report !== "boolean"
     )
       return deny();
+    if (
+      input.live === false &&
+      input.stamp !== undefined &&
+      input.stamp !== card.stamp
+    )
+      return reply(
+        { error: "账号已更新，请关闭弹窗并核对最新版本后再分享。" },
+        409,
+      );
     const recipient = String(input.email || "")
       .trim()
       .toLowerCase();
@@ -234,6 +335,8 @@ async function handler(request, env) {
       created = Date.now();
     const v = {
       uid: card.uid,
+      live: input.live === true,
+      snapshot: input.live === false ? card : undefined,
       version: card.key,
       cardHash: await hash(JSON.stringify(card)),
       expires: created + input.days * 86400000,
@@ -246,6 +349,7 @@ async function handler(request, env) {
         handle: card.handle,
         created: String(created),
         expires: String(v.expires),
+        mode: v.live ? "live" : v.snapshot ? "fixed" : "legacy",
         scope: v.report ? "report" : "profile",
         recipient: encodeURIComponent(recipient),
       },
@@ -260,7 +364,39 @@ async function handler(request, env) {
       uid: entry.uid,
       itemsStamp: entry.itemsStamp,
       avatar: entry.avatar,
-      clips: entry.clips.map(({ sku, ...x }) => ({ ...x, product: !!sku })),
+      clips: entry.clips.map(
+        ({
+          id,
+          caption,
+          views,
+          photo,
+          seconds,
+          likes,
+          comments,
+          shares,
+          saves,
+          published,
+          region,
+          featured,
+          pic,
+          sku,
+        }) => ({
+          id,
+          caption,
+          views,
+          photo,
+          seconds,
+          likes,
+          comments,
+          shares,
+          saves,
+          published,
+          region,
+          featured,
+          pic,
+          product: !!sku,
+        }),
+      ),
       report: grant.report ? entry.report : undefined,
     });
   }
@@ -268,14 +404,14 @@ async function handler(request, env) {
     const clip = entry.clips.find((x) => x.id === input.clip);
     if (!clip) return deny();
     if (!allowed(ip + "-movie", 30)) return deny(429);
-    return reply(await play(card, clip));
+    return reply(await play(env, card, clip));
   }
   return deny(404);
 }
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await handler(request, env);
+      return await handler(request, env, ctx);
     } catch {
       return reply({ error: "请求未完成，请稍后重试" }, 503);
     }

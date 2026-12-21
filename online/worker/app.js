@@ -91,7 +91,9 @@ async function api(name, data = {}) {
     lock();
     throw Error("访问未获授权");
   }
-  const obj = await r.json();
+  const obj = await r.json().catch(() => {
+    throw Error("连接中断，请检查账号库更新时间。");
+  });
   if (!r.ok) throw Error(obj.error || "暂时无法读取档案");
   return obj;
 }
@@ -103,6 +105,69 @@ function stats(items) {
       .join("") +
     "</div>"
   );
+}
+let collecting = false,
+  draft = "",
+  message = "",
+  checking = false;
+function paintCollection() {
+  const line = $("#progress");
+  if (line)
+    line.textContent =
+      message ||
+      ($("#collect")
+        ? "自动分析公开样本并归档，同一账号更新时保留历史作品与内部研究。"
+        : "");
+  for (const el of document.querySelectorAll(
+    "#collect input,#collect button,[data-act=refresh]",
+  ))
+    el.disabled = collecting;
+}
+async function collect(link) {
+  if (collecting || !board?.owner) return;
+  collecting = true;
+  const start = Date.now();
+  const progress = () => {
+    message =
+      "正在云端核验公开主页与作品 · " +
+      Math.floor((Date.now() - start) / 1000) +
+      " 秒";
+    paintCollection();
+  };
+  progress();
+  const timer = setInterval(progress, 1000);
+  try {
+    const result = await api("collect", { link });
+    clearInterval(timer);
+    draft = "";
+    const latest = await api("board");
+    if (expired) return;
+    board = latest;
+    message =
+      (result.updated ? "已更新" : "已归档") +
+      " @" +
+      result.handle +
+      " · 本次分析 " +
+      result.count +
+      " 条，新增 " +
+      result.added +
+      " 条，累计 " +
+      result.total +
+      " 条。";
+    history.replaceState(null, "", "#account=" + result.handle);
+    await navigate(false, true);
+    notify(message);
+  } catch (err) {
+    message =
+      err instanceof TypeError
+        ? "网络连接中断，请检查账号库更新时间。"
+        : err.message;
+    if (!expired) notify(message);
+  } finally {
+    clearInterval(timer);
+    collecting = false;
+    paintCollection();
+  }
 }
 function home() {
   card = entry = null;
@@ -116,6 +181,10 @@ function home() {
       ["含主页外链", cards.filter((c) => c.link).length],
     ],
   )}
+ <form id="collect" class="panel">
+ <label for="link">采集 TikTok 账号</label>
+ <div class="collectRow"><input type="url" id="link" placeholder="粘贴 TikTok 主页、作品或分享链接" maxlength="2048" value="${esc(draft)}" required autocomplete="off"><button class="primary">采集并分析</button></div>
+ <small id="progress" role="status"></small></form>
  <div class="tools"><input id="search" type="search" placeholder="搜索账号、昵称、简介" aria-label="搜索账号" value="${esc(search)}"><select id="kind" aria-label="垂类">${opts([["", "全部垂类"], ...kinds.map((x) => [x, x])], niche)}</select><select id="order" aria-label="账号排序">${opts(
    [
      ["", "归档顺序"],
@@ -125,6 +194,15 @@ function home() {
    ],
    order,
  )}</select><small id="count"></small></div><div class="cards"></div>`;
+  $("#link").oninput = (e) => {
+    draft = e.target.value;
+  };
+  $("#collect").onsubmit = (e) => {
+    e.preventDefault();
+    collect($("#link").value.trim());
+  };
+
+  paintCollection();
   $("#search").oninput = (e) => {
     search = e.target.value;
     list();
@@ -158,7 +236,7 @@ function list() {
       )
       .join("") || empty("没有找到匹配账号");
 }
-async function navigate() {
+async function navigate(preserve = false, reportFirst = false) {
   if (!board || expired) return;
   const run = ++serial;
   dialog.close();
@@ -168,7 +246,7 @@ async function navigate() {
       btn("manage", "分享管理", page === "permissions" ? "active" : "") +
       '<a class="sub" href="/signout-with-chatgpt?return_to=%2F" target="_top">退出</a>'
     : "";
-  scrollTo(0, 0);
+  if (!preserve) scrollTo(0, 0);
   if (board.owner && page === "permissions") return grants(run);
   const a = board.owner
     ? board.cards.find((x) => page === "account=" + x.handle)
@@ -177,11 +255,14 @@ async function navigate() {
   view.innerHTML = empty("正在读取作品与报告…");
   const result = await api("account", { uid: a.uid });
   if (run !== serial) return;
+  const keep = preserve && card?.uid === a.uid;
   card = a;
   entry = result;
-  tab = "videos";
-  filter = entry.clips.some((x) => x.featured) ? "featured" : "all";
-  sort = "";
+  if (!keep) {
+    tab = reportFirst && entry.report ? "report" : "videos";
+    filter = entry.clips.some((x) => x.featured) ? "featured" : "all";
+    sort = "";
+  }
   view.innerHTML = `<section class="panel hero"><div data-act="zoom" tabindex="0" role="button" aria-label="放大头像">${img(entry.avatar || a.avatar, "avatar", a.name)}</div><div class="content"><div class="spread"><div><h1>${esc(a.name)}${a.verified ? " ✓" : ""}</h1><small>@${esc(a.handle)}　${esc(a.niche)} · ${esc(a.area)}</small></div>${external(origin(a), "TikTok 主页")}</div>
  <div class="row">${[
    ["关注", a.following],
@@ -191,7 +272,7 @@ async function navigate() {
  ]
    .map(([k, v]) => `<span><b title="${fmt(v)}">${short(v)}</b>${k}</span>`)
    .join("")}</div>
- <p dir="auto">${esc(a.bio || "未获取公开简介")}</p>${external(a.link, a.link)}<small>主页快照 · ${time(a.stamp)}</small></div></section><div class="tabs"></div><section id="content"></section>`;
+ <p dir="auto">${esc(a.bio || "未获取公开简介")}</p>${external(a.link, a.link)}<small>主页快照 · ${time(a.stamp)}</small></div></section>${board.owner ? '<small id="progress" role="status"></small>' : ""}<div class="tabs"></div><section id="content"></section>`;
   renderTab();
 }
 function renderTab() {
@@ -202,7 +283,11 @@ function renderTab() {
       ...(entry.privateReview ? [["notes", "内部研究"]] : []),
     ]
       .map(([k, t]) => btn("tab", t, tab === k ? "active" : "", k))
-      .join("") + (board.owner ? btn("share", "创建分享", "primary") : "");
+      .join("") +
+    (board.owner
+      ? btn("refresh", "重新采集") + btn("share", "创建分享", "primary")
+      : "");
+  paintCollection();
   const root = $("#content");
   if (tab === "videos") {
     root.innerHTML = `<div class="tools"><select id="scope" aria-label="作品范围">${opts([...(entry.clips.some((x) => x.featured) ? [["featured", "主页选样"]] : []), ["all", "全部作品"], ["archive", "历史归档"], ["product", "商品线索"]], filter)}</select><select id="sort" aria-label="作品排序">${opts(
@@ -231,7 +316,7 @@ function renderTab() {
         ["最高帖占比", r.top == null ? "—" : fmt(r.top * 100) + "%"],
         ["分析样本", r.n],
       ],
-    )}${notes(r.sections)}`;
+    )}${reportClips()}${notes(r.sections)}`;
   } else {
     const p = entry.privateReview;
     root.innerHTML =
@@ -248,6 +333,26 @@ function renderTab() {
         )
         .join("");
   }
+}
+function reportClips() {
+  const featured = entry.clips
+    .filter((x) => x.featured && x.views != null)
+    .sort((a, b) => b.views - a.views);
+  const leader = featured
+    .filter((x) => x.shares != null && x.views > 0)
+    .sort((a, b) => b.shares / b.views - a.shares / a.views)[0];
+  const examples = new Map();
+  for (const [item, label] of [
+    [featured[0], "最高播放"],
+    [leader, "千播分享最高"],
+    [featured.at(-1), "最低播放"],
+  ]) {
+    if (!item) continue;
+    examples.set(item, [...(examples.get(item) || []), label]);
+  }
+  rows = [...examples.keys()];
+  if (!rows.length) return "";
+  return `<div class="examples">${rows.map((x, i) => `<button data-act="watch" data-v="${i}">${img(x.pic, "", "作品封面")}<span><b>${examples.get(x).join(" · ")}</b><small>${short(x.views)} 播放${x.shares != null && x.views > 0 ? " · 千播分享 " + fmt((1000 * x.shares) / x.views) : ""}</small><span class="trim">${esc(x.caption || "查看原帖")}</span></span></button>`).join("")}</div>`;
 }
 function notes(items) {
   return (
@@ -366,12 +471,13 @@ function share() {
     `<form class="modalBody" id="invite">
  ${identity(card)}
  <label>访问范围<select id="scopeShare"><option value="media">主页与作品</option><option value="report">主页、作品与自动分析</option></select></label>
+ <label>更新方式<select id="sync"><option value="live">跟随更新 · 包含后续采集</option><option value="fixed">固定为当前快照</option></select></label>
  <label>有效期<select id="days">${opts(
    [1, 3, 7, 14, 30].map((x) => [x, x + " 天"]),
    7,
  )}</select></label>
  <label>获邀访客的登录邮箱<input type="email" id="mail" autocomplete="off" maxlength="180" required></label>
- <p class="hint">请先在站点分享设置中将此邮箱添加为查看者。创建链接不会发送邀请。仅分享当前账号快照，内部笔记、商品编号和经营数据始终隐藏。更新该账号后原链接失效。</p>
+ <p class="hint">请先在站点分享设置中将此邮箱添加为查看者。创建链接不会发送邀请。仅分享当前账号。选择跟随更新后，访客可在有效期内看到新增作品和所选范围内的最新内容。内部笔记、商品编号和经营数据始终隐藏。</p>
  <button class="primary">生成只读链接</button><small id="message"></small></form>`,
   );
   $("#invite").onsubmit = async (e) => {
@@ -381,9 +487,11 @@ function share() {
     try {
       const r = await api("grant", {
         uid: card.uid,
+        stamp: card.stamp,
         days: Number($("#days").value),
         report: $("#scopeShare").value === "report",
         email: $("#mail").value,
+        live: $("#sync").value === "live",
       });
       const url = location.origin + "/#view=" + r.ticket;
       popup(
@@ -405,7 +513,7 @@ async function grants(run) {
       .sort((a, b) => b.created - a.created)
       .map(
         (x) =>
-          `<div class="panel spread"><div><h3>@${esc(x.handle)} · ${x.scope === "report" ? "含自动分析" : "主页与作品"}</h3><p>${esc(x.recipient || "未绑定，已失效")}</p><small>${time(+x.created)} 创建 · ${time(+x.expires)} 到期 ${+x.expires < Date.now() ? "（已过期）" : ""}</small></div>${btn("revoke", "撤销", "danger", x.key)}</div>`,
+          `<div class="panel spread"><div><h3>@${esc(x.handle)} · ${x.mode === "live" ? "跟随更新" : x.mode === "fixed" ? "固定快照" : "更新后失效"} · ${x.scope === "report" ? "含自动分析" : "主页与作品"}</h3><p>${esc(x.recipient || "未绑定，已失效")}</p><small>${time(+x.created)} 创建 · ${time(+x.expires)} 到期 ${+x.expires < Date.now() ? "（已过期）" : ""}</small></div>${btn("revoke", "撤销", "danger", x.key)}</div>`,
       )
       .join("") || empty("目前没有已创建的分享链接")
   }</section>`;
@@ -416,6 +524,7 @@ function fail(err) {
 async function action(b) {
   const { act, v } = b.dataset;
   if (act === "close") dialog.close();
+  if (!collecting && ["home", "open", "manage"].includes(act)) message = "";
   if (act === "home") location.hash = "library";
   if (act === "manage") location.hash = "permissions";
   if (act === "open")
@@ -424,6 +533,7 @@ async function action(b) {
     tab = v;
     renderTab();
   }
+  if (act === "refresh") return collect(origin(card));
   if (act === "share") share();
   if (act === "print") window.print();
   if (act === "zoom")
@@ -481,24 +591,47 @@ async function boot() {
   $("#role").textContent = board.owner
     ? "私有工作区"
     : "只读 · " + time(board.expires) + " 到期";
-  if (!board.owner) {
-    const check = async () => {
-      if (expired) return;
-      if (Date.now() >= board.expires) return lock();
-      try {
-        await api("check");
-      } catch {
-        lock();
-      }
-    };
-    setInterval(check, 30000);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) check();
-    });
+  if (!board.owner)
+    $("#role").textContent += board.live ? " · 跟随更新" : " · 固定快照";
+  async function sync() {
+    if (expired || checking || !board || document.hidden) return;
+    if (!board.owner && Date.now() >= board.expires) return lock();
+    checking = true;
+    const current = board;
+    try {
+      const status = await api("check");
+      if (
+        expired ||
+        current !== board ||
+        collecting ||
+        dialog.open ||
+        status.revision === board.revision
+      )
+        return;
+      if (
+        board.owner &&
+        ["INPUT", "SELECT"].includes(document.activeElement?.tagName)
+      )
+        return;
+      const fresh = await api("board");
+      if (expired || current !== board || collecting || dialog.open) return;
+      board = fresh;
+      const y = scrollY;
+      await navigate(true);
+      scrollTo(0, y);
+      notify("云端档案已更新");
+    } catch {
+      if (!expired && !current.owner) lock();
+    } finally {
+      checking = false;
+    }
+  }
+  setInterval(sync, 5000);
+  document.addEventListener("visibilitychange", sync);
+  if (!board.owner)
     setInterval(() => {
       if (!expired && Date.now() >= board.expires) lock();
     }, 1000);
-  }
   await navigate();
 }
 boot().catch(fail);

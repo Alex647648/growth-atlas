@@ -17,14 +17,21 @@ const guest = {
 };
 function setup() {
   const data = new Map();
+  let revision = 0;
   const env = {
     ATLAS_OWNER: owner["oai-authenticated-user-email"],
     BUCKET: {
       async get(k) {
-        if (data.has(k)) return new Response(data.get(k).body);
+        if (data.has(k))
+          return Object.assign(new Response(data.get(k).body), {
+            etag: data.get(k).etag,
+          });
       },
       async put(k, body, opts = {}) {
-        data.set(k, { body, ...opts, key: k });
+        if (opts.onlyIf && data.get(k)?.etag !== opts.onlyIf.etagMatches)
+          return null;
+        data.set(k, { body, ...opts, key: k, etag: String(++revision) });
+        return data.get(k);
       },
       async list({ prefix }) {
         return {
@@ -134,4 +141,124 @@ test("pin optional viewer email, enforce expiry, reject changed versions", async
     (await call("board", { ticket: another.ticket }, guest)).code,
     403,
   );
+});
+
+import { runCollection } from "../worker/collect.js";
+const link = "https://www.tiktok.com/@sample";
+function sample(day = 1) {
+  return {
+    profile: {
+      handle: "sample",
+      name: "Sample",
+      uid: "3",
+      bio: "how to",
+      stamp: "2026-01-0" + day + "T12:00:00Z",
+      followers: day * 100,
+    },
+    source: "fixture",
+    samples: [
+      {
+        id: "123456789012",
+        caption: "guide",
+        views: day * 3,
+        sku: "private-sku",
+        pic: day === 1 ? "old-pic" : "",
+        detail: true,
+        internal: "not-visible",
+      },
+      { id: "12345678902" + day, caption: "clip", views: 100, detail: true },
+    ],
+  };
+}
+test("owner collection, live & frozen grants, restricted data and snapshots", async (t) => {
+  const { call, env, data } = setup();
+  env.ATLAS_READER_URL = "https://reader.vercel.app/api/read";
+  env.ATLAS_READER_KEY = "test";
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (target, options) => {
+    assert.equal(target, env.ATLAS_READER_URL);
+    assert.equal(options.headers["x-atlas-key"], "test");
+    assert.equal(JSON.parse(options.body).link, link);
+    return Response.json(sample(++calls));
+  });
+  assert.equal((await call("collect", { link }, guest)).code, 403);
+  assert.equal((await call("collect", { link }, {})).code, 403);
+  assert.equal(
+    (
+      await call(
+        "collect",
+        { link: "https://www.tiktok.com.invalid/@sample" },
+        owner,
+      )
+    ).code,
+    400,
+  );
+  assert.equal(
+    (await call("collect", { link: link + "?tracking=secret" }, owner)).added,
+    2,
+  );
+  const oldCard = JSON.parse(data.get("data/board").body).cards[0];
+  const oldObject = data.get("data/" + oldCard.key);
+  const old = JSON.parse(oldObject.body);
+  old.privateReview.notes = [["internal", "private-note"]];
+  oldObject.body = JSON.stringify(old);
+  const grant = async (live, report) => ({
+    ticket: (
+      await call(
+        "grant",
+        { uid: "3", days: 1, email: "guest@example.org", report, live },
+        owner,
+      )
+    ).ticket,
+  });
+  const live = await grant(true, true),
+    fixed = await grant(false, false);
+  const before = await call("check", live, guest);
+  assert.equal((await call("collect", { link, ...live }, guest)).code, 403);
+  assert.equal((await call("collect", { link }, owner)).added, 1);
+  assert.equal(calls, 2);
+  assert.notEqual((await call("check", live, guest)).revision, before.revision);
+  assert.equal((await call("check", fixed, guest)).revision, before.revision);
+  const latest = await call("account", { ...live, uid: "3" }, guest);
+  assert.equal(latest.clips.length, 3);
+  assert.equal(latest.clips[0].pic, "old-pic");
+  assert.equal(latest.clips[2].featured, false);
+  assert.ok(latest.report.sections.length >= 10);
+  assert.doesNotMatch(
+    JSON.stringify(latest),
+    /private-note|private-sku|not-visible|previous|privateReview/,
+  );
+  assert.equal((await call("board", live, guest)).cards.length, 1);
+  const same = await call("account", { ...fixed, uid: "3" }, guest);
+  assert.equal(same.clips.length, 2);
+  assert.equal(same.report, undefined);
+  const current = await call("account", { uid: "3" }, owner);
+  assert.equal(current.privateReview.notes[0][1], "private-note");
+  assert.equal(current.privateReview.captures.length, 1);
+  assert.equal(current.previous.key, oldCard.key);
+  assert.equal((await call("board", {}, owner)).cards.length, 3);
+});
+test("invalid, stale or mixed-identity results never replace the index", async () => {
+  const { data, env } = setup();
+  await runCollection(env, link, () => sample(2));
+  const before = data.get("data/board");
+  for (const bad of [
+    sample(1),
+    { ...sample(3), samples: [] },
+    { ...sample(3), profile: { ...sample(3).profile, uid: "4" } },
+  ]) {
+    await assert.rejects(runCollection(env, link, () => bad));
+    assert.equal(data.get("data/board"), before);
+  }
+});
+test("concurrent collectors preserve both cards", async () => {
+  const { env, call } = setup();
+  await Promise.all([
+    runCollection(env, link, () => sample()),
+    runCollection(env, link + "x", () => ({
+      ...sample(),
+      profile: { ...sample().profile, uid: "4", handle: "samplex" },
+    })),
+  ]);
+  assert.equal((await call("board", {}, owner)).cards.length, 4);
 });
